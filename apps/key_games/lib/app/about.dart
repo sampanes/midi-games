@@ -5,14 +5,15 @@
 import 'package:flutter/material.dart';
 
 const appName = 'Key Games';
-const appVersion = '0.4.3';
+const appVersion = '0.4.4';
 
 void showAbout(BuildContext context) {
   showLicensePage(
     context: context,
     applicationName: appName,
     applicationVersion: appVersion,
-    applicationLegalese: 'Games for a MIDI keyboard. The typeface is Nunito, '
+    applicationLegalese:
+        'Games for a MIDI keyboard. The typeface is Nunito, '
         'under the SIL Open Font License (below, with every other license).',
   );
 }

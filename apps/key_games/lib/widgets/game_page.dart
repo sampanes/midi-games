@@ -18,12 +18,14 @@ import 'keyboard_status.dart';
 // Asked of the page's own route, not of the navigator: a page rebuilt while
 // another covers it (the home menu, when a setting changes) must not grow a
 // back button.
-bool hasPageBelow(BuildContext context) => !(ModalRoute.of(context)?.isFirst ?? true);
+bool hasPageBelow(BuildContext context) =>
+    !(ModalRoute.of(context)?.isFirst ?? true);
 
 class GamePage extends StatefulWidget {
   const GamePage({
     super.key,
     this.title,
+    this.compactHeader = false,
     this.header = const [],
     this.headerPadding = const EdgeInsets.fromLTRB(8, 8, 16, 4),
     required this.body,
@@ -38,6 +40,7 @@ class GamePage extends StatefulWidget {
   // A plain title, or custom [header] widgets between the back button and
   // the keyboard status (give one of them an Expanded).
   final String? title;
+  final bool compactHeader;
   final List<Widget> header;
 
   // At phone size; scaled with the screen like the header itself.
@@ -65,14 +68,18 @@ class _GamePageState extends State<GamePage> {
   @override
   Widget build(BuildContext context) {
     final labels = widget.navigationLabels;
-    final keys = [for (final key in labels.keys) if (widget.picks.containsKey(key)) key];
+    final keys = [
+      for (final key in labels.keys)
+        if (widget.picks.containsKey(key)) key,
+    ];
     final selected = keys.isEmpty ? null : keys[_selected % keys.length];
     final scale = uiScale(context);
     return Scaffold(
       body: NoteFocus(
         picks: {
           ...widget.picks,
-          if (selected != null) 1: () => setState(() => _selected = (_selected + 1) % keys.length),
+          if (selected != null)
+            1: () => setState(() => _selected = (_selected + 1) % keys.length),
           if (selected != null) 10: () => widget.picks[selected]!(),
         },
         onNote: widget.onNote,
@@ -98,7 +105,10 @@ class _GamePageState extends State<GamePage> {
                                   widget.title!,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
+                                  style: TextStyle(
+                                    fontSize: widget.compactHeader ? 19 : 26,
+                                    fontWeight: FontWeight.w900,
+                                  ),
                                 ),
                               ),
                             ...widget.header,
@@ -111,17 +121,28 @@ class _GamePageState extends State<GamePage> {
                   ),
                   if (selected != null)
                     Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 12 * scale, vertical: 4 * scale),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12 * scale,
+                        vertical: 4 * scale,
+                      ),
                       child: Text(
                         'C#/Db: next  |  A#/Bb: select  |  Selected: ${labels[selected]}',
                         key: const ValueKey('navigation-hint'),
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 14 * scale, color: Colors.white),
+                        style: TextStyle(
+                          fontSize: 14 * scale,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
-                  Expanded(child: NavigationSelection(selected: selected, child: widget.body)),
+                  Expanded(
+                    child: NavigationSelection(
+                      selected: selected,
+                      child: widget.body,
+                    ),
+                  ),
                   ...widget.footer,
                 ],
               ),
@@ -136,15 +157,23 @@ class _GamePageState extends State<GamePage> {
 
 // Lets menu cards show which choice the black keys will select.
 class NavigationSelection extends InheritedWidget {
-  const NavigationSelection({super.key, required this.selected, required super.child});
+  const NavigationSelection({
+    super.key,
+    required this.selected,
+    required super.child,
+  });
 
   final int? selected;
 
   static bool isSelected(BuildContext context, int pc) =>
-      context.dependOnInheritedWidgetOfExactType<NavigationSelection>()?.selected == pc;
+      context
+          .dependOnInheritedWidgetOfExactType<NavigationSelection>()
+          ?.selected ==
+      pc;
 
   @override
-  bool updateShouldNotify(NavigationSelection oldWidget) => selected != oldWidget.selected;
+  bool updateShouldNotify(NavigationSelection oldWidget) =>
+      selected != oldWidget.selected;
 }
 
 // Scales the text and icons of its child by [scale]: the header and footer

@@ -219,6 +219,8 @@ class SongGuidePage extends StatelessWidget {
     final notes = song.guideNotes ?? song.notes;
     return GamePage(
       title: song.title,
+      compactHeader: true,
+      headerPadding: EdgeInsets.zero,
       body: notes.isEmpty
           ? const Center(child: Text('No notes available yet.'))
           : PianoRoll(
@@ -229,7 +231,7 @@ class SongGuidePage extends StatelessWidget {
   }
 }
 
-class PianoRoll extends StatelessWidget {
+class PianoRoll extends StatefulWidget {
   const PianoRoll({super.key, required this.notes, required this.description});
   final List<SongNote> notes;
   final String description;
@@ -257,7 +259,46 @@ class PianoRoll extends StatelessWidget {
   }
 
   @override
+  State<PianoRoll> createState() => _PianoRollState();
+}
+
+class _PianoRollState extends State<PianoRoll> {
+  late final ScrollController _vertical;
+  double _pixelsPerSecond = PianoRoll.pixelsPerSecond;
+
+  @override
+  void initState() {
+    super.initState();
+    final firstMs = widget.notes.map((n) => n.startMs).reduce(min);
+    _vertical = ScrollController(
+      initialScrollOffset: max(0, firstMs / 1000 * _pixelsPerSecond - 28),
+    );
+  }
+
+  @override
+  void dispose() {
+    _vertical.dispose();
+    super.dispose();
+  }
+
+  void _zoom(double factor) {
+    final old = _pixelsPerSecond;
+    final next = (old * factor).clamp(28.0, 112.0);
+    final timeAtTop = _vertical.hasClients ? _vertical.offset / old : 0.0;
+    setState(() => _pixelsPerSecond = next);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _vertical.hasClients) {
+        _vertical.jumpTo(
+          (timeAtTop * next).clamp(0, _vertical.position.maxScrollExtent),
+        );
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final notes = widget.notes;
+    final description = widget.description;
     final first = notes.map((n) => n.note).reduce(min);
     final last = notes.map((n) => n.note).reduce(max);
     final firstClass = pitchClass(first);
@@ -271,15 +312,67 @@ class PianoRoll extends StatelessWidget {
     );
     final pitches = List<int>.generate(high - low + 1, (i) => low + i);
     final duration = notes.map((n) => n.startMs + n.lengthMs).reduce(max);
-    final height = max(120.0, duration / 1000 * pixelsPerSecond + 24);
+    final height = max(120.0, duration / 1000 * _pixelsPerSecond + 24);
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Text(
-            'Read top to bottom. Bar length = hold time.\n$description',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: Colors.white70),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'Read down | Aligned notes play together | Longer bar = hold',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: Colors.white),
+                    ),
+                    Text(
+                      description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'About this arrangement',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.info_outline, size: 20),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    title: const Text('About these notes'),
+                    content: Text(description),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Close'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Fit more music',
+                visualDensity: VisualDensity.compact,
+                onPressed: _pixelsPerSecond <= 28 ? null : () => _zoom(.5),
+                icon: const Icon(Icons.remove_circle_outline, size: 20),
+              ),
+              IconButton(
+                tooltip: 'Enlarge timing',
+                visualDensity: VisualDensity.compact,
+                onPressed: _pixelsPerSecond >= 112 ? null : () => _zoom(2),
+                icon: const Icon(Icons.add_circle_outline, size: 20),
+              ),
+            ],
           ),
         ),
         Expanded(
@@ -287,9 +380,10 @@ class PianoRoll extends StatelessWidget {
             builder: (context, constraints) {
               final width = max(
                 constraints.maxWidth,
-                axisWidth + pitches.length * laneWidth,
+                PianoRoll.axisWidth + pitches.length * PianoRoll.laneWidth,
               );
-              final actualLaneWidth = (width - axisWidth) / pitches.length;
+              final actualLaneWidth =
+                  (width - PianoRoll.axisWidth) / pitches.length;
               return Scrollbar(
                 notificationPredicate: (n) => n.metrics.axis == Axis.horizontal,
                 child: SingleChildScrollView(
@@ -303,7 +397,7 @@ class PianoRoll extends StatelessWidget {
                           child: Row(
                             children: [
                               const SizedBox(
-                                width: axisWidth,
+                                width: PianoRoll.axisWidth,
                                 child: Center(child: Text('time')),
                               ),
                               for (final pitch in pitches)
@@ -319,7 +413,9 @@ class PianoRoll extends StatelessWidget {
                         ),
                         Expanded(
                           child: Scrollbar(
+                            controller: _vertical,
                             child: SingleChildScrollView(
+                              controller: _vertical,
                               key: const ValueKey('song-roll-scroll'),
                               child: CustomPaint(
                                 key: const ValueKey('song-roll'),
@@ -328,6 +424,7 @@ class PianoRoll extends StatelessWidget {
                                   notes,
                                   pitches,
                                   actualLaneWidth,
+                                  _pixelsPerSecond,
                                 ),
                               ),
                             ),
@@ -341,7 +438,7 @@ class PianoRoll extends StatelessWidget {
             },
           ),
         ),
-        if (pitches.length * laneWidth + axisWidth >
+        if (pitches.length * PianoRoll.laneWidth + PianoRoll.axisWidth >
             MediaQuery.sizeOf(context).width)
           const Padding(
             padding: EdgeInsets.all(6),
@@ -401,10 +498,11 @@ class _RollKeyHeader extends StatelessWidget {
 }
 
 class _RollPainter extends CustomPainter {
-  _RollPainter(this.notes, this.pitches, this.laneWidth);
+  _RollPainter(this.notes, this.pitches, this.laneWidth, this.pixelsPerSecond);
   final List<SongNote> notes;
   final List<int> pitches;
   final double laneWidth;
+  final double pixelsPerSecond;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -425,10 +523,10 @@ class _RollPainter extends CustomPainter {
         paint,
       );
     }
-    final startSecond = max(0, (clip.top / PianoRoll.pixelsPerSecond).floor());
-    final endSecond = (clip.bottom / PianoRoll.pixelsPerSecond).ceil();
+    final startSecond = max(0, (clip.top / pixelsPerSecond).floor());
+    final endSecond = (clip.bottom / pixelsPerSecond).ceil();
     for (var second = startSecond; second <= endSecond; second++) {
-      final y = second * PianoRoll.pixelsPerSecond;
+      final y = second * pixelsPerSecond;
       paint.color = Colors.white.withValues(alpha: second % 5 == 0 ? .3 : .1);
       canvas.drawRect(
         Rect.fromLTWH(
@@ -452,8 +550,8 @@ class _RollPainter extends CustomPainter {
     }
     final columns = {for (var i = 0; i < pitches.length; i++) pitches[i]: i};
     for (final note in notes) {
-      final y = note.startMs / 1000 * PianoRoll.pixelsPerSecond;
-      final h = max(3.0, note.lengthMs / 1000 * PianoRoll.pixelsPerSecond);
+      final y = note.startMs / 1000 * pixelsPerSecond;
+      final h = max(3.0, note.lengthMs / 1000 * pixelsPerSecond);
       if (y + h < clip.top || y > clip.bottom) continue;
       final x = PianoRoll.axisWidth + columns[note.note]! * laneWidth;
       paint.color = noteColor(note.note);
@@ -473,5 +571,6 @@ class _RollPainter extends CustomPainter {
   bool shouldRepaint(_RollPainter oldWidget) =>
       oldWidget.notes != notes ||
       oldWidget.pitches != pitches ||
-      oldWidget.laneWidth != laneWidth;
+      oldWidget.laneWidth != laneWidth ||
+      oldWidget.pixelsPerSecond != pixelsPerSecond;
 }

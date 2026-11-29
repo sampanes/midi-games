@@ -187,6 +187,9 @@ Scroll vertically through the whole piece and sideways when there are more keys
 than fit on the screen. The key names stay visible at the top. A roll made from
 an original MIDI part can show simultaneous notes; older extracted song files
 provide a simplified single-note line instead. Neither requires a MIDI keyboard.
+The guide opens near the first note. Use the minus and plus buttons to fit more
+time on screen or spread the notes out; the information button describes the
+source of the arrangement. Time markings are minutes and seconds.
 
 A title marked **Notes not added yet** is just a reminder. The app does not
 download music. Add a MIDI with the local song editor and local build workflow

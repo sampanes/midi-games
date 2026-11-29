@@ -1,0 +1,124 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:key_games/songs/known_songs_page.dart';
+import 'package:key_games/songs/song.dart';
+import 'package:key_games/widgets/piano_strip.dart';
+
+import 'helpers.dart';
+
+// A long, two-handed synthetic part: simultaneous notes, sustained notes and
+// content at the end exercise the same layout as a real piano MIDI.
+const landscapeSong = Song(
+  'Landscape practice',
+  [SongNote(60, 0, 500)],
+  guideNotes: [
+    SongNote(48, 0, 2500),
+    SongNote(60, 0, 500),
+    SongNote(64, 0, 500),
+    SongNote(72, 700, 350),
+    SongNote(84, 120000, 1500),
+  ],
+);
+
+void main() {
+  testWidgets('landscape roll stays readable and can scroll to the end', (
+    tester,
+  ) async {
+    usePhone(tester, landscape: true);
+    await pumpApp(
+      tester,
+      const SongGuidePage(song: landscapeSong),
+      keyboard: false,
+    );
+    await tester.pump();
+
+    final viewport = find.byKey(const ValueKey('song-roll-scroll'));
+    final roll = find.byKey(const ValueKey('song-roll'));
+    final low = find.byKey(const ValueKey('roll-note-48'));
+    final high = find.byKey(const ValueKey('roll-note-84'));
+    expect(viewport, findsOneWidget);
+    expect(roll, findsOneWidget);
+    expect(low, findsOneWidget);
+    expect(high, findsOneWidget);
+    expect(find.byType(PianoStrip), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // Leave enough actual viewport for a player to read a meaningful passage.
+    expect(tester.getSize(viewport).height, greaterThan(145));
+    expect(tester.getSize(low).width, greaterThan(14));
+    expect(tester.getRect(low).left, greaterThanOrEqualTo(0));
+    expect(
+      tester.getRect(high).right,
+      lessThanOrEqualTo(
+        tester.view.physicalSize.width / tester.view.devicePixelRatio,
+      ),
+    );
+    final headerY = tester.getTopLeft(low).dy;
+    final rollY = tester.getTopLeft(roll).dy;
+    expect(headerY, lessThan(rollY));
+
+    await tester.drag(viewport, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(roll).dy, lessThan(rollY));
+    expect(tester.getTopLeft(low).dy, closeTo(headerY, 0.1));
+
+    final scrollable = find.descendant(
+      of: viewport,
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scrollable.first).position;
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    expect(position.pixels, position.maxScrollExtent);
+    expect(position.maxScrollExtent, greaterThan(1000));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('landscape guide accommodates larger phone text', (tester) async {
+    usePhone(tester, landscape: true);
+    await pumpApp(
+      tester,
+      const SongGuidePage(song: landscapeSong),
+      keyboard: false,
+      textScale: 1.3,
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('song-roll-scroll')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'starts near the first note and zoom preserves the visible time',
+    (tester) async {
+      usePhone(tester, landscape: true);
+      const song = Song('Intro', [
+        SongNote(60, 6000, 400),
+        SongNote(64, 60000, 400),
+      ]);
+      await pumpApp(tester, const SongGuidePage(song: song), keyboard: false);
+      await tester.pump();
+      final viewport = find.byKey(const ValueKey('song-roll-scroll'));
+      final scrollable = find.descendant(
+        of: viewport,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scrollable.first).position;
+      expect(position.pixels, closeTo(6000 / 1000 * 56 - 28, 1));
+      final before = position.pixels;
+      await tester.tap(find.byTooltip('Enlarge timing'));
+      await tester.pump();
+      await tester.pump();
+      expect(position.pixels, closeTo(before * 2, 2));
+      await tester.tap(find.byTooltip('About this arrangement'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining(
+            'Timing and octaves may have been simplified',
+          ),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+}
