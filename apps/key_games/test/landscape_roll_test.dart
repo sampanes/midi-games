@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
+import 'package:key_games/songs/song_play_page.dart';
 import 'package:key_games/widgets/piano_strip.dart';
 
 import 'helpers.dart';
@@ -21,6 +22,33 @@ const landscapeSong = Song(
 );
 
 void main() {
+  testWidgets('practice excerpt shows the left hand only when selected', (
+    tester,
+  ) async {
+    usePhone(tester, landscape: true);
+    const song = Song(
+      'Starter phrase',
+      [SongNote(64, 0, 300)],
+      guideNotes: [SongNote(67, 0, 180), SongNote(69, 400, 180)],
+      guideLeft: [SongNote(52, 0, 700)],
+      practiceGuide: true,
+    );
+    await pumpApp(tester, const SongGuidePage(song: song));
+    expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
+    await tester.tap(find.text('Left hand'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('roll-note-52')), findsOneWidget);
+    expect(find.byKey(const ValueKey('song-roll-scroll')), findsOneWidget);
+    await tester.tap(find.text('Play right hand'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final play = tester.widget<SongPlayPage>(find.byType(SongPlayPage));
+    expect(play.song.notes.map((note) => note.note), [67, 69]);
+    expect(play.song.backing.single.note, 52);
+    expect(play.recordStars, isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('landscape roll stays readable and can scroll to the end', (
     tester,
   ) async {

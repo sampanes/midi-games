@@ -31,6 +31,8 @@ import 'games/highway_page.dart';
 import 'games/memory_page.dart';
 import 'games/runner_page.dart';
 import 'games/rush_page.dart';
+import 'ocarina/ocarina_menu.dart';
+import 'ocarina/ocarina_play_page.dart';
 import 'settings/settings_page.dart';
 import 'songs/song.dart';
 import 'songs/song_list_page.dart';
@@ -170,6 +172,16 @@ class HomePage extends StatelessWidget {
             play: (song) => SongListenPage(song: song), levels: false),
       ),
       _Game(
+        ocarinaGameId,
+        'Ocarina',
+        'Learn 12-hole alto C tunes',
+        Icons.air_rounded,
+        ocarinaColors,
+        (_, song) => song == null
+            ? const OcarinaPlayPage()
+            : OcarinaSongsPage(autoOpen: song),
+      ),
+      _Game(
         'rush',
         'Key Rush',
         'One minute: hit all you can',
@@ -254,6 +266,7 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = AppServices.of(context).settings;
     final games = {for (final game in _games(settings)) game.id: game};
+    final ocarina = games[ocarinaGameId]!;
     MenuItem tile(String id) => _tile(games[id]!, settings);
 
     final tiles = [
@@ -273,6 +286,13 @@ class HomePage extends StatelessWidget {
               icon: Icons.library_music_rounded,
               colors: const [Color(0xFF8A4DFF), Color(0xFF2FA8FF)],
               onPick: (context) => _go(context, const KnownSongsPage()),
+            ),
+            MenuItem(
+              title: ocarina.title,
+              subtitle: ocarina.subtitle,
+              icon: ocarina.icon,
+              colors: ocarina.colors,
+              onPick: (context) => _go(context, const OcarinaMenu()),
             ),
           ]),
       _category('Arcade', 'Fast games against the clock', Icons.sports_esports,

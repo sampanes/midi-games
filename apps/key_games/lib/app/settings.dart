@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../input/back_control.dart';
+import '../ocarina/ocarina.dart';
 
 // How a key sounds: struck and fading like a toy piano, or the plain steady
 // tone the app started with.
@@ -58,6 +59,12 @@ class Settings {
       : backControl = ValueNotifier(BackControl.parse(_prefs.getString(_backKey))),
         keySound = ValueNotifier(_named(KeySound.values, _prefs.getString(_soundKey))),
         bandLevel = ValueNotifier(_named(BandLevel.values, _prefs.getString(_bandKey))),
+        ocarinaKeyboard = ValueNotifier(_named(
+          OcarinaKeyboard.values, _prefs.getString(_ocarinaKeyboardKey),
+        )),
+        ocarinaHoles = ValueNotifier(_named(
+          OcarinaHoles.values, _prefs.getString(_ocarinaHolesKey),
+        )),
         lastGame = ValueNotifier(_readLast(_prefs)),
         knownSongs = ValueNotifier(_prefs.getStringList(_knownSongsKey) ?? const []);
 
@@ -68,6 +75,8 @@ class Settings {
   static const _bandKey = 'bandLevel';
   static const _lastKey = 'last';
   static const _knownSongsKey = 'knownSongs';
+  static const _ocarinaKeyboardKey = 'ocarinaKeyboard';
+  static const _ocarinaHolesKey = 'ocarinaHoles';
 
   static LastGame? _readLast(SharedPreferences prefs) {
     final game = prefs.getString('$_lastKey.game');
@@ -89,6 +98,18 @@ class Settings {
 
   final ValueNotifier<KeySound> keySound;
   final ValueNotifier<BandLevel> bandLevel;
+  final ValueNotifier<OcarinaKeyboard> ocarinaKeyboard;
+  final ValueNotifier<OcarinaHoles> ocarinaHoles;
+
+  void setOcarinaKeyboard(OcarinaKeyboard keyboard) {
+    ocarinaKeyboard.value = keyboard;
+    unawaited(_prefs.setString(_ocarinaKeyboardKey, keyboard.name));
+  }
+
+  void setOcarinaHoles(OcarinaHoles holes) {
+    ocarinaHoles.value = holes;
+    unawaited(_prefs.setString(_ocarinaHolesKey, holes.name));
+  }
 
   // Null until a game has been played.
   final ValueNotifier<LastGame?> lastGame;

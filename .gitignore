@@ -70,3 +70,6 @@ Desktop.ini
 # Song melodies built from private MIDI files: bundled into local app builds only
 /apps/key_games/assets/songs/*
 !/apps/key_games/assets/songs/README.md
+
+# Optional local ocarina recordings or sound packs
+/apps/key_games/assets/ocarina/*.wav

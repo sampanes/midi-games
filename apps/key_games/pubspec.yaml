@@ -31,6 +31,7 @@ flutter:
   assets:
     - assets/builtin/
     - assets/songs/
+    - assets/ocarina/
     - assets/fonts/OFL-Nunito.txt
   # Nunito (SIL Open Font License), static weights instanced from the
   # variable font at github.com/google/fonts/tree/main/ofl/nunito.

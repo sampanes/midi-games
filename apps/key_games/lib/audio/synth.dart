@@ -15,6 +15,8 @@ import 'dart:math' as math;
 
 import 'package:flutter_soloud/flutter_soloud.dart';
 
+import 'ocarina_voice.dart';
+
 double noteHz(int note) => 440.0 * math.pow(2, (note - 69) / 12).toDouble();
 
 class Synth {
@@ -44,6 +46,7 @@ class Synth {
   static const _voices = 64;
 
   final SoLoud _soloud = SoLoud.instance;
+  final OcarinaVoice ocarina = OcarinaVoice();
   final Map<int, AudioSource> _sources = {};
   final Map<int, AudioSource> _bandSources = {};
   final Set<SoundHandle> _band = {};
@@ -68,6 +71,7 @@ class Synth {
       _soloud.setWaveformFreq(source, noteHz(note));
       _bandSources[note] = source;
     }
+    await ocarina.load();
   }
 
   void noteOn(int note, int velocity) {

@@ -59,10 +59,12 @@ class SongPlayPage extends StatefulWidget {
     super.key,
     required this.song,
     this.difficulty = Difficulty.easy,
+    this.recordStars = true,
   });
 
   final Song song;
   final Difficulty difficulty;
+  final bool recordStars;
 
   @override
   State<SongPlayPage> createState() => _SongPlayPageState();
@@ -213,7 +215,9 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
       _celebrating = true;
       _stars = stepsStars(_run.misses, widget.song.notes.length);
     });
-    _settings.recordBest(stepsStarsKey(widget.difficulty, widget.song), _stars);
+    if (widget.recordStars) {
+      _settings.recordBest(stepsStarsKey(widget.difficulty, widget.song), _stars);
+    }
     final rainbow = [for (final pc in whitePitchClasses) pitchColor(pc)];
     for (var i = 0; i < 4; i++) {
       _later(Duration(milliseconds: 250 * i), () {

@@ -9,6 +9,9 @@ import '../app/theme.dart';
 import '../games/color_keys_rules.dart';
 import '../widgets/game_page.dart';
 import 'song.dart';
+import 'song_list_page.dart';
+import 'song_listen_page.dart';
+import 'song_play_page.dart';
 
 // A personal list can include songs whose note data hasn't been added yet.
 class KnownSongsPage extends StatefulWidget {
@@ -140,6 +143,23 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
   @override
   Widget build(BuildContext context) {
     final settings = AppServices.of(context).settings;
+    final practice = (_songs ?? const <Song>[])
+        .where((song) => song.practiceGuide)
+        .toList();
+    void openPractice() {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => SongListPage(
+            title: 'Practice library',
+            levels: false,
+            songs: practice,
+            play: (song) => SongGuidePage(song: song),
+          ),
+        ),
+      );
+    }
+
     return ValueListenableBuilder<List<String>>(
       valueListenable: settings.knownSongs,
       builder: (context, titles, _) {
@@ -152,6 +172,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
             _letters[i]: () => _open(visible[i]),
           9: _add,
           if (pages > 1) 11: next,
+          if (practice.isNotEmpty) 8: openPractice,
         };
         return GamePage(
           title: 'My songs',
@@ -160,6 +181,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
             for (var i = 0; i < visible.length; i++) _letters[i]: visible[i],
             9: 'Add a song',
             if (pages > 1) 11: 'Next page',
+            if (practice.isNotEmpty) 8: 'Practice library',
           },
           body: ListView(
             padding: const EdgeInsets.all(16),
@@ -168,6 +190,12 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
                 'Save songs you want to remember. Open one to follow the keys.',
                 style: TextStyle(fontSize: 18),
               ),
+              if (practice.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: openPractice,
+                  icon: const Icon(Icons.piano_rounded),
+                  label: const Text('Practice library'),
+                ),
               if (_error != null) Text(_error!),
               if (_songs == null && _error == null)
                 const LinearProgressIndicator(),
@@ -210,31 +238,116 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
 }
 
 // A scrollable reference: time moves downward; each vertical lane is a key.
-class SongGuidePage extends StatelessWidget {
+class SongGuidePage extends StatefulWidget {
   const SongGuidePage({super.key, required this.song});
   final Song song;
 
   @override
+  State<SongGuidePage> createState() => _SongGuidePageState();
+}
+
+class _SongGuidePageState extends State<SongGuidePage> {
+  bool _showLeft = false;
+
+  void _listen(List<SongNote> notes) {
+    // One consistent slower clock keeps the hands aligned in the preview.
+    final slow = Song(widget.song.title, [
+      for (final note in notes)
+        SongNote(
+          note.note,
+          (note.startMs * 1.5).round(),
+          (note.lengthMs * 1.5).round(),
+        ),
+    ]);
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => SongListenPage(song: slow)),
+    );
+  }
+
+  void _play(List<SongNote> right, List<SongNote> left) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SongPlayPage(
+          song: Song(widget.song.title, right, backing: left),
+          recordStars: false,
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final notes = song.guideNotes ?? song.notes;
+    final song = widget.song;
+    final right = song.guideNotes ?? song.notes;
+    final left = _showLeft ? song.guideLeft : const <SongNote>[];
+    final notes = left.isEmpty ? right : [...right, ...left];
     return GamePage(
       title: song.title,
       compactHeader: true,
       headerPadding: EdgeInsets.zero,
       body: notes.isEmpty
           ? const Center(child: Text('No notes available yet.'))
-          : PianoRoll(
-              notes: notes,
-              description: song.guideDescription ?? 'Extracted single-note line. Timing and octaves may have been simplified.',
+          : Column(
+              children: [
+                if (song.practiceGuide)
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    children: [
+                      if (song.guideLeft.isNotEmpty)
+                        FilterChip(
+                          label: const Text('Left hand'),
+                          selected: _showLeft,
+                          avatar: const Icon(
+                            Icons.circle,
+                            size: 13,
+                            color: _leftHandColor,
+                          ),
+                          onSelected: (show) =>
+                              setState(() => _showLeft = show),
+                        )
+                      else
+                        const Text('Right hand'),
+                      TextButton.icon(
+                        onPressed: () => _listen(notes),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('Hear it slowly'),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _play(right, left),
+                        icon: const Icon(Icons.piano_rounded),
+                        label: const Text('Play right hand'),
+                      ),
+                    ],
+                  ),
+                Expanded(
+                  child: PianoRoll(
+                    notes: notes,
+                    left: left.toSet(),
+                    description: song.guideDescription ?? 'Extracted single-note line. Timing and octaves may have been simplified.',
+                  ),
+                ),
+              ],
             ),
     );
   }
 }
 
+const _leftHandColor = Color(0xFF73D5CB);
+
 class PianoRoll extends StatefulWidget {
-  const PianoRoll({super.key, required this.notes, required this.description});
+  const PianoRoll({
+    super.key,
+    required this.notes,
+    required this.description,
+    this.left = const {},
+  });
   final List<SongNote> notes;
   final String description;
+  final Set<SongNote> left;
 
   static const laneWidth = 8.0;
   static const axisWidth = 30.0;
@@ -422,6 +535,7 @@ class _PianoRollState extends State<PianoRoll> {
                                 size: Size(width, height),
                                 painter: _RollPainter(
                                   notes,
+                                  widget.left,
                                   pitches,
                                   actualLaneWidth,
                                   _pixelsPerSecond,
@@ -498,8 +612,15 @@ class _RollKeyHeader extends StatelessWidget {
 }
 
 class _RollPainter extends CustomPainter {
-  _RollPainter(this.notes, this.pitches, this.laneWidth, this.pixelsPerSecond);
+  _RollPainter(
+    this.notes,
+    this.left,
+    this.pitches,
+    this.laneWidth,
+    this.pixelsPerSecond,
+  );
   final List<SongNote> notes;
+  final Set<SongNote> left;
   final List<int> pitches;
   final double laneWidth;
   final double pixelsPerSecond;
@@ -554,7 +675,7 @@ class _RollPainter extends CustomPainter {
       final h = max(3.0, note.lengthMs / 1000 * pixelsPerSecond);
       if (y + h < clip.top || y > clip.bottom) continue;
       final x = PianoRoll.axisWidth + columns[note.note]! * laneWidth;
-      paint.color = noteColor(note.note);
+      paint.color = left.contains(note) ? _leftHandColor : noteColor(note.note);
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(x + 2, y, laneWidth - 4, h),
@@ -570,6 +691,7 @@ class _RollPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RollPainter oldWidget) =>
       oldWidget.notes != notes ||
+      oldWidget.left != left ||
       oldWidget.pitches != pitches ||
       oldWidget.laneWidth != laneWidth ||
       oldWidget.pixelsPerSecond != pixelsPerSecond;

@@ -191,11 +191,20 @@ The guide opens near the first note. Use the minus and plus buttons to fit more
 time on screen or spread the notes out; the information button describes the
 source of the arrangement. Time markings are minutes and seconds.
 
+**My songs > Practice library** shows reviewed excerpts when the local build
+includes them. Pick **Hear it slowly** to hear the guide or **Play right hand**
+to work through it at your own pace. On tunes with a **Left hand** switch, you
+can show and hear a simple bass part alongside the melody.
+
 A title marked **Notes not added yet** is just a reminder. The app does not
 download music. Add a MIDI with the local song editor and local build workflow
 below. To retain a polyphonic original MIDI part for the guide, use
 `scripts/build-song-roll.py` to create a `.roll` file alongside its song JSON.
 Run `python scripts/build-song-roll.py --help` for the track and channel options.
+For hand-edited practice recipes, `scripts/build-practice-guides.py` stages
+one-note right-hand excerpts and optional bass notes from named source parts.
+It keeps the source tempo map and snaps timing only where a recipe specifies a
+grid. Run it with `--help` for the staging and optional game-asset arguments.
 Private song files are bundled only in local builds, not committed or included
 in GitHub release builds.
 
