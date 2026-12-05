@@ -90,3 +90,43 @@ class PianoRollExportTest(unittest.TestCase):
             })
             self.assertEqual(guide['notes'], [[67, 0, 250], [69, 500, 250]])
             self.assertEqual(guide['left'], [[55, 0, 1000]])
+
+    def test_reviewed_piano_arpeggio_uses_the_source_voicing_on_a_steady_beat(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'piano.mid'
+            write_midi(path, [('Piano', 0, [
+                (0.24, 0.5, 60), (0.5, 0.9, 64), (1, 0.4, 67),
+                (2, 0.5, 69), (2.26, 0.5, 62), (2.51, 0.75, 65),
+            ])])
+            right = {'track': 0, 'channel': 1, 'broken_chords': [[60, 64, 67], [62, 65, 69]]}
+            recipe = {'from_beat': 0, 'to_beat': 4, 'right': right, 'description': 'Piano part'}
+            guide = practice.build(path, recipe)
+            self.assertEqual([pitch for pitch, _, _ in guide['notes']],
+                             [67, 60, 64, 60] * 2 + [69, 62, 65, 62] * 2)
+            self.assertEqual([t for _, t, _ in guide['notes']], list(range(0, 2000, 125)))
+            right['beat_overrides'] = {'3': [[69, .25], [65, .125], [69, .125], [62, .25], [65, .25]]}
+            guide = practice.build(path, {**recipe, 'tempo_bpm': 75})
+            self.assertEqual(guide['notes'][-5:], [
+                [69, 2400, 200], [65, 2600, 100], [69, 2700, 100],
+                [62, 2800, 200], [65, 3000, 200],
+            ])
+            right['broken_chords'][1][2] = 70
+            with self.assertRaisesRegex(ValueError, 'pitches missing'):
+                practice.build(path, recipe)
+
+    def test_written_hands_keep_chords_octave_marks_and_a_separate_beginner_line(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'written.mid'
+            write_midi(path, [
+                ('Right', 0, [(0, 2, 74), (0, 1, 77), (1, 1, 78)]),
+                ('Left', 1, [(0, 1, 38), (1, 1, 40)]),
+            ])
+            guide = practice.build(path, {
+                'from_beat': 0, 'to_beat': 2, 'description': 'Written piano', 'beginner_octaves': -1,
+                'right': {'track': 0, 'channel': 1, 'as_written': True},
+                'left': {'track': 1, 'channel': 2, 'as_written': True,
+                         'octave_marks': [{'from_beat': 0, 'to_beat': 1, 'octaves': 1}]},
+            })
+            self.assertCountEqual(guide['notes'], [[74, 0, 1000], [77, 0, 500], [78, 500, 500]])
+            self.assertEqual(guide['left'], [[50, 0, 500], [40, 500, 500]])
+            self.assertEqual(guide['beginner'], [[65, 0, 500], [66, 500, 500]])

@@ -73,6 +73,8 @@ def pick_hand(tracks, which, division, start, end, step, tolerance, left=False):
     low = which.get('min_pitch', 0)
     high = which.get('max_pitch', 127)
     shift = which.get('octaves', 0) * 12
+    octave_marks = [(round(mark['from_beat'] * division), round(mark['to_beat'] * division),
+                     mark['octaves'] * 12) for mark in which.get('octave_marks', [])]
     starts = defaultdict(list)
     for note in read_part(tracks[track], channel):
         if (not low <= note.pitch <= high or
@@ -81,7 +83,10 @@ def pick_hand(tracks, which, division, start, end, step, tolerance, left=False):
         at = snap(note.tick, step, tolerance)
         if start <= at < end:
             stop = snap(note.end, step, tolerance)
-            starts[at].append(Note(at, max(at + 1, stop), note.pitch + shift, note.velocity))
+            marked_shift = next((n for first, last, n in octave_marks if first <= at < last), 0)
+            starts[at].append(Note(at, max(at + 1, stop), note.pitch + shift + marked_shift, note.velocity))
+    if which.get('as_written'):
+        return [note for at in sorted(starts) for note in starts[at]]
     picked = []
     if 'on_beats' in which:
         # For a bar-by-bar bass part, only choose a real attack close to
@@ -102,14 +107,65 @@ def pick_hand(tracks, which, division, start, end, step, tolerance, left=False):
     return picked
 
 
-def to_rows(notes, start, end, division, tempos, max_hold=None):
-    """Use the source tempo map, cap at the next attack and at the phrase end."""
+def broken_chord_notes(tracks, right, division, start, end):
+    """Play reviewed three-note piano voicings as high, low, middle, low."""
+    voicings = right['broken_chords']
+    if not voicings or (end - start) % len(voicings):
+        raise ValueError('The broken chords must divide the phrase evenly')
+    chord_length = (end - start) // len(voicings)
+    step = round(right.get('arpeggio_step_beats', 0.25) * division)
+    if step <= 0 or chord_length % (4 * step):
+        raise ValueError('Every broken chord must fit a whole high-low-middle-low pattern')
+
+    source = read_part(tracks[right['track']], right['channel'])
+    tolerance = max(1, division // 16)
+    notes = []
+    source_pitches = []
+    for index, voicing in enumerate(voicings):
+        if len(voicing) != 3 or voicing != sorted(set(voicing)):
+            raise ValueError('Each piano voicing needs three different pitches in rising order')
+        begin = start + index * chord_length
+        stop = begin + chord_length
+        heard = {note.pitch for note in source if begin - tolerance <= note.tick < stop - tolerance}
+        if not set(voicing) <= heard:
+            raise ValueError(f'Piano voicing {index + 1} has pitches missing from this MIDI phrase')
+        source_pitches.append(heard)
+        pattern = [voicing[i] for i in (2, 0, 1, 0)]
+        for i, at in enumerate(range(begin, stop, step)):
+            notes.append(Note(at, at + step, pattern[i % 4], 0))
+    replacements = {}
+    for beat, written in right.get('beat_overrides', {}).items():
+        beat = int(beat)
+        begin = start + beat * division
+        if begin < start or begin + division > end:
+            raise ValueError('A written beat is outside the practice phrase')
+        at = begin
+        replacement = []
+        for pitch, length_beats in written:
+            stop = at + round(length_beats * division)
+            if stop <= at or stop > begin + division:
+                raise ValueError('Written notes must fit in one beat')
+            if pitch not in source_pitches[(at - start) // chord_length]:
+                raise ValueError(f'A written pitch on beat {beat + 1} is missing from this MIDI phrase')
+            replacement.append(Note(at, stop, pitch, 0))
+            at = stop
+        if at != begin + division:
+            raise ValueError('Written notes must fill the beat')
+        replacements[beat] = replacement
+    notes = [n for n in notes if (n.tick - start) // division not in replacements]
+    notes.extend(note for replacement in replacements.values() for note in replacement)
+    return sorted(notes)
+
+
+def to_rows(notes, start, end, division, tempos, max_hold=None, *, as_written=False):
+    """Use the selected tempo map and clip the rows to the phrase end."""
     origin = extractor.ticks_to_ms(start, tempos, division)
     rows = []
+    low, high = (12, 103) if as_written else (48, 84)
     for i, note in enumerate(notes):
-        if not 48 <= note.pitch <= 84:
-            raise ValueError(f'MIDI {note.pitch} exceeds the centered 37-key keyboard')
-        next_tick = notes[i + 1].tick if i + 1 < len(notes) else end
+        if not low <= note.pitch <= high:
+            raise ValueError(f'MIDI {note.pitch} exceeds the allowed keyboard range {low}–{high}')
+        next_tick = notes[i + 1].tick if not as_written and i + 1 < len(notes) else end
         stop = min(note.end, next_tick, end)
         if max_hold is not None:
             stop = min(stop, note.tick + round(max_hold * division))
@@ -120,8 +176,48 @@ def to_rows(notes, start, end, division, tempos, max_hold=None):
     return rows
 
 
+def written_notes(rows, division, start, end):
+    """Read manually checked [pitch, start beat, length in beats] rows."""
+    notes = []
+    for pitch, beat, length in rows:
+        at = round(beat * division)
+        duration = round(length * division)
+        if type(pitch) is not int or not 12 <= pitch <= 103:
+            raise ValueError(f'Invalid written MIDI pitch {pitch}')
+        if not start <= at < end or duration <= 0:
+            raise ValueError(f'Invalid written note at beat {beat}')
+        notes.append(Note(at, at + duration, pitch, 0))
+    return sorted(notes)
+
+
+def check_guide(guide, checks):
+    parts = {'right': 'notes', 'left': 'left', 'beginner': 'beginner'}
+    for part, rules in checks.items():
+        if part not in parts or set(rules) - {'count', 'end_ms', 'at_ms'}:
+            raise ValueError(f'Unknown guide check for {part}')
+        rows = guide.get(parts[part], [])
+        actual = {'count': len(rows), 'end_ms': max((s + d for _, s, d in rows), default=0)}
+        for field, value in actual.items():
+            if field in rules and rules[field] != value:
+                raise ValueError(f'{part} {field}: expected {rules[field]}, got {value}')
+        for at, expected in rules.get('at_ms', {}).items():
+            heard = sorted([pitch, length] for pitch, start, length in rows if start == int(at))
+            if heard != sorted(expected):
+                raise ValueError(f'{part} at {at} ms: expected {expected}, got {heard}')
+
+
 def build(source, recipe):
-    division, tracks, _, tempos = extractor.load(source)
+    if source is None:
+        if 'tempo_bpm' not in recipe:
+            raise ValueError('A written-only score needs a tempo in BPM')
+        division, tracks, tempos = 960, [], []
+    else:
+        division, tracks, _, tempos = extractor.load(source)
+    if 'tempo_bpm' in recipe:
+        bpm = recipe['tempo_bpm']
+        if bpm <= 0:
+            raise ValueError('The practice tempo must be positive')
+        tempos = [(0, round(60_000_000 / bpm))]
     start = round(recipe['from_beat'] * division)
     end = round(recipe['to_beat'] * division)
     if end <= start:
@@ -129,7 +225,13 @@ def build(source, recipe):
     step = recipe.get('snap_beats', 0) * division
     tolerance = min(division / 16, step / 4)
     right = recipe['right']
-    if right.get('editor_selection'):
+    if 'written_notes' in right:
+        right_notes = written_notes(right['written_notes'], division, start, end)
+    elif source is None:
+        raise ValueError('A written-only score needs right-hand written notes')
+    elif 'broken_chords' in right:
+        right_notes = broken_chord_notes(tracks, right, division, start, end)
+    elif right.get('editor_selection'):
         canon = extractor.read_canon(source.parent, source.name)
         if canon is None or canon.get('source') != source.name:
             raise ValueError('The saved editor selection is missing or references a different MIDI')
@@ -137,24 +239,69 @@ def build(source, recipe):
                        for a, b, p in extractor.canon_line(canon['notes']) if start <= a < end]
     else:
         right_notes = pick_hand(tracks, right, division, start, end, step, tolerance)
-    right_rows = to_rows(right_notes, start, end, division, tempos, right.get('max_hold_beats'))
+    right_rows = to_rows(right_notes, start, end, division, tempos, right.get('max_hold_beats'),
+                         as_written=right.get('as_written', 'written_notes' in right))
     if not right_rows:
         raise ValueError('The right-hand phrase is empty')
     left_rows = []
     if left := recipe.get('left'):
-        left_notes = pick_hand(tracks, left, division, start, end, step, tolerance, left=True)
+        if 'written_notes' in left:
+            left_notes = written_notes(left['written_notes'], division, start, end)
+        elif source is None:
+            raise ValueError('A written-only score needs left-hand written notes when a left part is specified')
+        else:
+            left_notes = pick_hand(tracks, left, division, start, end, step, tolerance, left=True)
         if 'bass_octave_low' in left:
             low = left['bass_octave_low']
             left_notes = [n._replace(pitch=low + (n.pitch - low) % 12) for n in left_notes]
-        left_rows = to_rows(left_notes, start, end, division, tempos, left.get('max_hold_beats'))
-        if not left_rows or max(n[0] for n in left_rows) >= min(n[0] for n in right_rows):
-            raise ValueError('Hands must use separate, playable registers')
-    return {
+        as_written = left.get('as_written', 'written_notes' in left)
+        left_rows = to_rows(left_notes, start, end, division, tempos,
+                            left.get('max_hold_beats'), as_written=as_written)
+        if not left_rows:
+            raise ValueError('The left-hand phrase is empty')
+        if not as_written and max(n[0] for n in left_rows) >= min(n[0] for n in right_rows):
+            raise ValueError('Simplified hands must use separate, playable registers')
+    guide = {
         'practice': True,
         'description': recipe['description'],
         'notes': right_rows,
         'left': left_rows,
     }
+    if 'beginner_notes' in recipe:
+        beginner = written_notes(recipe['beginner_notes'], division, start, end)
+        if not beginner or len({note.tick for note in beginner}) != len(beginner):
+            raise ValueError('Written beginner notes must make one nonempty melody')
+        guide['beginner'] = to_rows(beginner, start, end, division, tempos)
+    elif 'beginner_octaves' in recipe:
+        shift = recipe['beginner_octaves'] * 12
+        top = {}
+        for note in right_notes:
+            if note.tick not in top or note.pitch > top[note.tick].pitch:
+                top[note.tick] = note
+        beginner = [note._replace(pitch=note.pitch + shift) for note in top.values()]
+        guide['beginner'] = to_rows(beginner, start, end, division, tempos)
+    check_guide(guide, recipe.get('checks', {}))
+    return guide
+
+
+def game_arrangement(song, guide, recipe, source):
+    """Use a lesson's single-note line for the existing melody games."""
+    if 'beginner' in guide:
+        notes = guide['beginner']
+    else:
+        starts = {}
+        for note in guide['notes']:
+            if note[1] not in starts or note[0] > starts[note[1]][0]:
+                starts[note[1]] = note
+        notes = list(starts.values())
+    backing = [] if recipe.get('game_right_only') else guide['left']
+    arrangement = {**song, 'notes': notes, 'backing': backing}
+    right = recipe['right']
+    if source is not None:
+        arrangement['source'] = source.name
+    if 'track' in right and 'channel' in right:
+        arrangement['part'] = {'track': right['track'], 'channel': right['channel']}
+    return arrangement
 
 
 def main():
@@ -169,7 +316,8 @@ def main():
     outputs = {}
     for name, recipe in recipes.items():
         try:
-            source = args.midi_folder / recipe.get('source', name)
+            reference = recipe.get('source', name)
+            source = args.midi_folder / reference if reference is not None else None
             guide = build(source, recipe)
             outputs[Path(name).with_suffix('.roll').name] = guide
             print(f'{name}: {len(guide["notes"])} right, {len(guide["left"])} left')
@@ -180,10 +328,7 @@ def main():
             elif args.game_assets is not None and recipe.get('game_excerpt'):
                 filename = Path(name).with_suffix('.json').name
                 song = json.loads((args.game_assets / filename).read_text(encoding='utf-8'))
-                song.update(source=source.name, notes=guide['notes'], backing=guide['left'])
-                right = recipe['right']
-                song['part'] = {'track': right['track'], 'channel': right['channel']}
-                outputs[filename] = song
+                outputs[filename] = game_arrangement(song, guide, recipe, source)
         except (OSError, ValueError, IndexError, KeyError) as error:
             parser.exit(1, f'{name}: {error}\n')
     if any((args.staging / name).exists() for name in outputs):
