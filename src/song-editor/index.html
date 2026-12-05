@@ -27,6 +27,7 @@
     <button id="zoomOut" type="button" aria-label="Zoom out">-</button>
     <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
     <button id="partsButton" type="button" disabled>Parts</button>
+    <button id="nextDifference" type="button" hidden>Next difference</button>
   </nav>
 
   <nav class="bar seg modes" id="modes" role="group" aria-label="What a touch does">
@@ -40,7 +41,7 @@
   <main id="rollWrap" class="roll-wrap">
     <canvas id="roll"></canvas>
     <div id="scroller" class="scroller"><div id="spacer"></div></div>
-    <div id="empty" class="empty">Pick a song to start.</div>
+    <div id="empty" class="empty">Pick a song or drop a MIDI file here.</div>
   </main>
 
   <footer class="keys">
@@ -54,7 +55,14 @@
       <input id="songSearch" type="search" placeholder="Find a song" autocomplete="off">
       <button class="close" type="button" data-close>Close</button>
     </div>
-    <div id="songList" class="sheet-body"></div>
+    <div class="sheet-body">
+      <div class="sheet-actions">
+        <input id="midiFile" type="file" accept=".mid,.midi,.kar" hidden>
+        <button id="importMidi" type="button">Import MIDI</button>
+        <button id="exportLibrary" type="button">Export library</button>
+      </div>
+      <div id="songList"></div>
+    </div>
   </section>
 
   <section id="partsSheet" class="sheet" hidden>
@@ -63,6 +71,12 @@
       <button class="close" type="button" data-close>Close</button>
     </div>
     <div class="sheet-body">
+      <label>Part to learn <select id="learnPart">
+        <option value="any">Any part</option>
+        <option value="vocal">Sung melody</option>
+        <option value="piano">Piano part</option>
+      </select></label>
+      <div id="draftList"></div>
       <div id="partList"></div>
       <div class="sheet-actions">
         <button id="autoButton" type="button">Start over from the auto pick</button>
@@ -81,8 +95,15 @@
       <label>Title <input id="saveTitle" type="text" autocomplete="off"></label>
       <label>Group <input id="saveGroup" type="text" list="groupList" autocomplete="off"></label>
       <datalist id="groupList"></datalist>
+      <label>Practice guide <select id="saveGuide">
+        <option value="auto">Automatic</option>
+        <option value="right">Right hand</option>
+        <option value="bass">Right hand + occasional bass</option>
+      </select></label>
       <p id="saveNote" class="note"></p>
       <button id="saveConfirm" class="primary wide" type="button">Save</button>
+      <button id="saveExport" class="primary wide" type="button">Save &amp; export</button>
+      <button id="exportCurrent" class="wide" type="button">Export saved version</button>
     </div>
   </section>
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_ADDED_MS,
   addNote,
+  draftDifferences,
   dropPart,
   keepNote,
   keepPart,
@@ -24,6 +25,17 @@ const notes = [
 ];
 const hidden = new Set([1]);
 const empty = { kept: new Set(), added: [] };
+
+test("candidate disagreements flag nearby attacks with different pitches", () => {
+  const drafts = [
+    [100, 200, 60, 0], [300, 400, 64, 0], [800, 950, 65, 0],
+    [112, 180, 60, 1], [335, 450, 67, 1], [600, 710, 68, 1]
+  ];
+  const first = tuneNotes(drafts, new Set([0, 1, 2]), []);
+  const second = tuneNotes(drafts, new Set([3, 5]), [{ s: 335, e: 450, n: 67 }]);
+  assert.deepEqual(draftDifferences(first, second), [335]);
+  assert.deepEqual(draftDifferences([], second), []);
+});
 
 test("onsets leave out hidden parts; a lyric close by wins the snap", () => {
   const onsets = onsetTimes(notes, hidden);

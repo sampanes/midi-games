@@ -76,6 +76,7 @@ class PianoStrip extends StatefulWidget {
     this.span,
     this.target,
     this.targetNote,
+    this.targetNotes = const {},
     this.plain = false,
     this.choices,
     this.colorChoices = false,
@@ -96,6 +97,7 @@ class PianoStrip extends StatefulWidget {
   // [targetNote] (songs, where the octave matters for the picture).
   final int? target;
   final int? targetNote;
+  final Set<int> targetNotes;
 
   // No sticker colors. [choices] (pitch classes) are drawn a little lighter
   // than the other keys, to show which notes a level uses.
@@ -167,6 +169,7 @@ class _PianoStripState extends State<PianoStrip> with SingleTickerProviderStateM
                 scale: scale,
                 target: widget.target,
                 targetNote: widget.targetNote,
+                targetNotes: widget.targetNotes,
                 plain: widget.plain,
                 choices: widget.choices,
                 colorChoices: widget.colorChoices,
@@ -239,6 +242,7 @@ class _PianoPainter extends CustomPainter {
     required this.scale,
     required this.target,
     required this.targetNote,
+    required this.targetNotes,
     required this.plain,
     required this.choices,
     required this.colorChoices,
@@ -254,6 +258,7 @@ class _PianoPainter extends CustomPainter {
   final double scale;
   final int? target;
   final int? targetNote;
+  final Set<int> targetNotes;
   final bool plain;
   final List<int>? choices;
   final bool colorChoices;
@@ -272,8 +277,9 @@ class _PianoPainter extends CustomPainter {
     return Color.lerp(color, const Color(0xFF14111C), black ? 0.8 : 0.6)!;
   }
 
-  bool _isTarget(int note) =>
-      targetNote != null ? note == targetNote : pitchClass(note) == target;
+  bool _isTarget(int note) => targetNotes.isNotEmpty
+      ? targetNotes.contains(note)
+      : targetNote != null ? note == targetNote : pitchClass(note) == target;
 
   bool _isChoice(int note) => choices == null || choices!.contains(pitchClass(note));
 

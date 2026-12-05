@@ -5,6 +5,7 @@
 import { PITCH_CLASSES, pitchClass } from "../midi/pitch-classes.js";
 import {
   addNote,
+  draftDifferences,
   dropNote,
   dropPart,
   keepNote,
@@ -29,6 +30,7 @@ const ZOOMS = [0.02, 0.03, 0.045, 0.065, 0.09, 0.12, 0.17, 0.24, 0.34, 0.48];
 const PLAY_AHEAD_MS = 150;
 const REACTION_MS = 60;
 const LAST_SONG_KEY = "song-editor:last";
+const MAX_MIDI_BYTES = 2_000_000;
 
 const HINTS = {
   tap: "Tap a note to keep or drop it. Tap empty space or the top strip to move the start point.",
@@ -57,6 +59,7 @@ const app = {
   tune: { kept: new Set(), added: [] },
   undo: [],
   dirty: false,
+  disputes: [],
   mode: "tap",
   listen: "tune",
   zoomIndex: 5,
@@ -159,6 +162,13 @@ function addContext() {
 
 function tuneList() {
   return tuneNotes(app.notes, app.tune.kept, app.tune.added);
+}
+
+function draftTune(draft) {
+  return {
+    kept: new Set(draft.kept),
+    added: draft.added.map(([s, e, n]) => ({ s, e, n }))
+  };
 }
 
 // ---------- geometry ----------
@@ -741,16 +751,20 @@ async function loadSongs() {
   renderSongList();
 }
 
+let opening = 0;
 async function openSong(id) {
+  const request = ++opening;
   stop();
   let song;
   try {
     song = await getJson(`/api/song?id=${encodeURIComponent(id)}`);
   } catch (error) {
+    if (request !== opening) return;
     toast(`Could not open it: ${error.message}`, true);
     if (!app.song) $("songButton").click();
     return;
   }
+  if (request !== opening) return;
   app.song = song;
   app.notes = song.notes;
   app.order = song.notes.map((_, i) => i).sort((a, b) => song.notes[a][0] - song.notes[b][0]);
@@ -760,10 +774,13 @@ async function openSong(id) {
   app.lyrics = uniqueSorted(song.lyrics.map((l) => l[0]));
   app.hidden = new Set(song.parts.map((p, k) => (p.drums ? k : -1)).filter((k) => k >= 0));
   app.onsets = onsetTimes(app.notes, app.hidden);
+  $("learnPart").value = song.learn_part;
+  const reviewed = song.drafts.find((draft) => draft.reviewed && draft.roles.includes(song.learn_part));
   app.tune = song.saved
-    ? { kept: new Set(song.saved.kept), added: song.saved.added.map(([s, e, n]) => ({ s, e, n })) }
-    : { kept: new Set(song.auto), added: [] };
+    ? draftTune(song.saved)
+    : reviewed ? draftTune(reviewed) : { kept: new Set(song.auto), added: [] };
   app.undo = [];
+  app.disputes = [];
   app.dirty = false;
 
   const pitched = song.notes.filter((n) => !song.parts[n[3]].drums).map((n) => n[2]);
@@ -793,6 +810,7 @@ function updateChrome() {
   const ready = Boolean(song);
   for (const id of ["playButton", "saveButton", "partsButton"]) $(id).disabled = !ready;
   $("undoButton").disabled = app.undo.length === 0;
+  $("nextDifference").hidden = app.disputes.length === 0;
   if (!song) return;
   $("songTitle").textContent = song.title;
   const where = sourceHead(song) || song.group;
@@ -806,6 +824,7 @@ function openSave() {
   const song = app.song;
   $("saveTitle").value = song.title;
   $("saveGroup").value = song.group;
+  $("saveGuide").value = "auto";
   const list = $("groupList");
   list.textContent = "";
   for (const group of song.groups) {
@@ -814,22 +833,50 @@ function openSave() {
     list.appendChild(option);
   }
   $("saveNote").textContent = song.source === "downloads"
-    ? "This file is in Downloads: saving copies it into your songs folder."
+    ? "Saving keeps a copy of this MIDI in your song library."
     : song.source === "samples"
-      ? "This is a sample: saving copies it into your songs folder, and your tune replaces the built-in one on the app's next build."
-      : "The app picks up the saved tune on its next build.";
+      ? "Saving creates your own version of this sample."
+      : "Save & export creates a pack you can import in Key Games.";
+  $("exportCurrent").disabled = !song.exportable;
   showSheet("saveSheet");
 }
 
-async function saveTune() {
+function downloadPack(pack, stem) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(pack)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${stem}.keygames.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+async function exportSaved(song = null) {
+  try {
+    const query = song ? `?id=${encodeURIComponent(song.id)}` : "";
+    const pack = await getJson(`/api/pack${query}`);
+    downloadPack(pack, song ? pack.songs[0].id : "my-songs");
+    toast(`${pack.songs.length === 1 ? "Song" : "Library"} exported.`);
+  } catch (error) {
+    toast(`Could not export: ${error.message}`, true);
+  }
+}
+
+async function saveTune(exportPack) {
   const song = app.song;
   const body = {
     title: $("saveTitle").value.trim(),
     group: $("saveGroup").value.trim(),
     kept: [...app.tune.kept].sort((a, b) => a - b),
-    added: app.tune.added.map((n) => [n.s, n.e, n.n])
+    added: app.tune.added.map((n) => [n.s, n.e, n.n]),
+    guide: $("saveGuide").value,
+    learn_part: song.learn_part,
+    revision: song.revision,
+    export: exportPack
   };
   $("saveConfirm").disabled = true;
+  $("saveExport").disabled = true;
   try {
     const result = await getJson(`/api/save?id=${encodeURIComponent(song.id)}`, {
       method: "POST",
@@ -839,6 +886,8 @@ async function saveTune() {
     song.id = result.id;
     song.source = "songs";
     song.file = result.file;
+    song.revision = result.revision;
+    song.exportable = true;
     song.title = body.title || song.title;
     song.group = body.group || song.group;
     song.saved = { kept: body.kept, added: body.added };
@@ -846,12 +895,43 @@ async function saveTune() {
     try { localStorage.setItem(LAST_SONG_KEY, song.id); } catch { /* private window */ }
     hideSheets();
     updateChrome();
-    toast(`Saved: ${result.notes} notes in the app's version.`);
+    if (result.pack) downloadPack(result.pack, result.pack.songs[0].id);
+    const bass = result.left ? ` Added ${result.left} left-hand notes.` : "";
+    toast((result.pack ? "Saved and exported." : `Saved ${result.notes} notes.`) + bass);
     loadSongs().catch(() => {});
   } catch (error) {
     toast(`Not saved: ${error.message}`, true);
   } finally {
     $("saveConfirm").disabled = false;
+    $("saveExport").disabled = false;
+  }
+}
+
+let importing = false;
+async function importMidi(file) {
+  if (!file || importing) return;
+  if (app.dirty && !window.confirm("Leave this song without saving?")) return;
+  if (file.size > MAX_MIDI_BYTES) {
+    toast("This MIDI file is too large.", true);
+    return;
+  }
+  importing = true;
+  try {
+    const result = await getJson(`/api/import-midi?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file
+    });
+    hideSheets();
+    await openSong(result.id);
+    if (app.song?.id === result.id) {
+      renderParts();
+      showSheet("partsSheet");
+    }
+  } catch (error) {
+    toast(`Could not import MIDI: ${error.message}`, true);
+  } finally {
+    importing = false;
   }
 }
 
@@ -920,6 +1000,42 @@ function renderSongList() {
 }
 
 function renderParts() {
+  const drafts = $("draftList");
+  drafts.textContent = "";
+  const part = app.song.learn_part;
+  const candidates = app.song.drafts.filter((draft) => part === "any" || draft.roles.includes(part));
+  if (candidates.length) {
+    const heading = document.createElement("div");
+    heading.className = "group-head";
+    heading.textContent = "Try a tune";
+    drafts.appendChild(heading);
+    for (const draft of candidates) {
+      const choice = button(`${draft.label} · ${draft.kept.length + draft.added.length} notes`, () => {
+        const next = draftTune(draft);
+        const preview = tuneNotes(app.notes, next.kept, next.added);
+        app.disputes = draftDifferences(tuneList(), preview);
+        setTune(next);
+        hideSheets();
+        stop();
+        app.listen = "tune";
+        for (const mode of document.querySelectorAll("#listen button")) {
+          mode.classList.toggle("on", mode.dataset.listen === "tune");
+        }
+        app.cursor = preview[0].s;
+        scrollToTime(app.cursor, 0.15);
+        play();
+      });
+      choice.className = "draft-choice";
+      drafts.appendChild(choice);
+    }
+  } else if (part !== "any") {
+    const hint = document.createElement("p");
+    hint.className = "note";
+    hint.textContent = part === "vocal"
+      ? "This MIDI has no vocal track or reliable lyric match. Try the tracks below."
+      : "This MIDI has no identified piano track. Try the tracks below.";
+    drafts.appendChild(hint);
+  }
   const list = $("partList");
   list.textContent = "";
   app.song.parts.forEach((part, k) => {
@@ -1013,8 +1129,37 @@ $("partsButton").addEventListener("click", () => {
   renderParts();
   showSheet("partsSheet");
 });
+$("learnPart").addEventListener("change", (event) => {
+  app.song.learn_part = event.target.value;
+  app.dirty = true;
+  renderParts();
+  updateChrome();
+});
 $("saveButton").addEventListener("click", openSave);
-$("saveConfirm").addEventListener("click", saveTune);
+$("saveConfirm").addEventListener("click", () => saveTune(false));
+$("saveExport").addEventListener("click", () => saveTune(true));
+$("exportCurrent").addEventListener("click", () => exportSaved(app.song));
+$("exportLibrary").addEventListener("click", () => exportSaved());
+$("importMidi").addEventListener("click", () => $("midiFile").click());
+$("midiFile").addEventListener("change", (event) => {
+  importMidi(event.target.files[0]);
+  event.target.value = "";
+});
+document.addEventListener("dragover", (event) => {
+  if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+});
+document.addEventListener("drop", (event) => {
+  if (!event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  importMidi(event.dataTransfer.files[0]);
+});
+$("nextDifference").addEventListener("click", () => {
+  const next = app.disputes.find((at) => at > app.cursor + 1) ?? app.disputes[0];
+  if (next === undefined) return;
+  stop();
+  moveCursor(next);
+  scrollToTime(next, 0.15);
+});
 $("autoButton").addEventListener("click", () => {
   setTune({ kept: new Set(app.song.auto), added: [] });
   renderParts();

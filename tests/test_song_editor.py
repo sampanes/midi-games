@@ -5,11 +5,15 @@ Uses a made-up MIDI file in a temporary folder; no real songs are touched.
 """
 
 import importlib.util
+import io
 import json
 import os
 import struct
 import tempfile
 import unittest
+from unittest.mock import Mock
+
+from test_sample_songs import write_midi
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("song_editor", os.path.join(ROOT, "scripts", "song-editor.py"))
@@ -85,6 +89,16 @@ class SongEditorTest(unittest.TestCase):
         ids = [s["id"] for s in editor.list_songs()["songs"]]
         self.assertEqual(ids, ["songs/test-tune.mid", "downloads/Other Tune.mid"])
 
+    def test_editor_serves_its_shared_note_module(self):
+        handler = object.__new__(editor.Handler)
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = io.BytesIO()
+        handler.send_page('/midi/pitch-classes.js')
+        handler.send_response.assert_called_once_with(200)
+        self.assertIn(b'export const PITCH_CLASSES', handler.wfile.getvalue())
+
     def test_load_gives_every_note_in_ms_with_lyrics(self):
         song = editor.load_song("songs/test-tune.mid")
         self.assertEqual(len(song["notes"]), 16)
@@ -111,6 +125,24 @@ class SongEditorTest(unittest.TestCase):
         self.assertEqual(again["title"], "Made Up")
         self.assertEqual(sorted(again["saved"]["kept"]), e_notes[:2])
         self.assertEqual(again["saved"]["added"], [[1000, 1500, 62]])
+
+    def test_voice_and_piano_candidates_and_saved_part_are_per_song(self):
+        path = os.path.join(self.songs, 'both.mid')
+        write_midi(path, [
+            ('Grand Piano', 0, [(0, 1, 73), (.25, .5, 64), (.5, .5, 69), (.75, .5, 64)]),
+            ('Solo Vox', 1, [(0, .5, 72), (.5, .5, 71), (1, 1, 69)]),
+        ])
+        song_id = 'songs/both.mid'
+        song = editor.load_song(song_id)
+        piano = next(d for d in song['drafts'] if 'piano' in d['roles'])
+        vocal = next(d for d in song['drafts'] if 'vocal' in d['roles'])
+        self.assertEqual([song['notes'][i][2] for i in piano['kept']], [73, 64, 69, 64])
+        self.assertEqual([song['notes'][i][2] for i in vocal['kept']], [72, 71, 69])
+        editor.save_song(song_id, {'kept': piano['kept'], 'learn_part': 'piano'})
+        self.assertEqual(editor.load_song(song_id)['learn_part'], 'piano')
+        self.assertEqual(editor.load_song('songs/test-tune.mid')['learn_part'], 'any')
+        pack = editor.packs.make_pack([editor.generated_song(song_id)])
+        self.assertEqual([n[0] for n in pack['songs'][0]['song']['notes']], [73, 64, 69, 64])
 
     def test_saving_a_download_copies_it_into_the_songs(self):
         song = editor.load_song("downloads/Other Tune.mid")

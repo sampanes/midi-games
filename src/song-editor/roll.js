@@ -170,3 +170,17 @@ export function dropPart(notes, state, part) {
 export function restSkip(quietFrom, nextStart) {
   return Math.max(0, nextStart - quietFrom - MAX_REST_MS);
 }
+// Compare only onsets both drafts hear. A gap can mean a different phrase
+// or accompaniment choice, so it is not proof that a note is missing.
+export function draftDifferences(before, after, tolerance = 60) {
+  const disputed = [];
+  let index = 0;
+  for (const { s, n } of after) {
+    while (index + 1 < before.length && Math.abs(before[index + 1].s - s) <= Math.abs(before[index].s - s)) {
+      index++;
+    }
+    const other = before[index];
+    if (other && Math.abs(other.s - s) <= tolerance && other.n !== n) disputed.push(s);
+  }
+  return [...new Set(disputed)];
+}

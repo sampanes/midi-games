@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -136,6 +137,58 @@ class EditorSamplesTest(unittest.TestCase):
         listed = {s["id"] for s in editor.list_songs()["songs"]}
         self.assertIn("songs/twinkle-twinkle.mid", listed)
         self.assertNotIn("samples/twinkle-twinkle.mid", listed)
+
+    def test_dropped_midi_can_be_reviewed_updated_and_exported(self):
+        midi = (Path(self.samples) / 'twinkle-twinkle.mid').read_bytes()
+        with self.assertRaises(ValueError):
+            editor.import_midi('broken.mid', b'MThd' + bytes(30))
+        self.assertEqual(list(Path(self.songs).iterdir()), [])
+        imported = editor.import_midi('My tune.mid', midi)
+        self.assertEqual(imported, editor.import_midi('Identical copy.midi', midi))
+        song_id = imported['id']
+        draft = editor.load_song(song_id)
+        self.assertIn('Automatic MIDI pick', [d['label'] for d in draft['drafts']])
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            editor.save_song(song_id, {'kept': draft['auto'], 'revision': 'stale'})
+
+        first = {'kept': draft['auto'][:6], 'revision': draft['revision'], 'title': 'Familiar tune'}
+        editor.save_song(song_id, first)
+        entry = editor.packs.make_pack([editor.generated_song(song_id)])['songs'][0]
+        self.assertEqual((entry['id'], entry['song']['title']), ('my-tune', 'Familiar tune'))
+        self.assertEqual(entry['guide']['notes'], entry['song']['notes'])
+        self.assertEqual(len(entry['song']['notes']), 6)
+        self.assertNotIn('source', entry['song'])
+
+        editor.save_song(song_id, {**first, 'kept': draft['auto'][:7], 'title': 'New title'})
+        update = editor.packs.make_pack([editor.generated_song(song_id)])['songs'][0]
+        self.assertEqual(update['id'], entry['id'])
+        self.assertEqual(update['song']['title'], 'New title')
+        self.assertEqual(len(update['guide']['notes']), 7)
+
+        existing = Path(self.songs) / 'another-tune.kar'
+        existing.write_bytes(midi)
+        alternate = Path(self.downloads) / 'different.midi'
+        write_midi(alternate, [('Melody', 0, [(0, 1, 67)])])
+        self.assertEqual(editor.import_midi('Another tune.midi', alternate.read_bytes()),
+                         {'id': 'songs/another-tune-2.mid'})
+        self.assertEqual(existing.read_bytes(), midi)
+
+    def test_optional_bass_uses_low_backing_on_the_tune_clock(self):
+        midi = Path(self.downloads) / 'duet.mid'
+        write_midi(midi, [
+            ('Melody', 0, [(i, 1, pitch) for i, pitch in enumerate([60, 62, 64, 65, 67, 69])]),
+            ('Bass', 1, [(0, 4, 36), (4, 2, 43)]),
+        ])
+        song_id = 'downloads/duet.mid'
+        draft = editor.load_song(song_id)
+        melody = [i for i, note in enumerate(draft['notes']) if note[3] == 0]
+        result = editor.save_song(song_id, {'kept': melody, 'guide': 'bass'})
+        entry = editor.packs.make_pack([editor.generated_song(result['id'])])['songs'][0]
+        guide = entry['guide']
+        self.assertEqual(result['left'], 2)
+        self.assertEqual(guide['left'], [[48, 0, 1200], [55, 2000, 1000]])
+        self.assertEqual(guide['notes'], entry['song']['notes'])
+        self.assertNotIn('editor_mode', guide)
 
 
 if __name__ == "__main__":

@@ -88,7 +88,7 @@ class _SongListPageState extends State<SongListPage> {
       _openAuto();
       return;
     }
-    loadSongs(rootBundle).then(
+    AppServices.of(context).songLibrary.songs(rootBundle).then(
       (songs) {
         if (!mounted) return;
         setState(() => _songs = songs);
@@ -107,7 +107,7 @@ class _SongListPageState extends State<SongListPage> {
     if (title == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final song = _all.where((song) => song.title == title).firstOrNull;
+      final song = _all.where((song) => song.matchesTitle(title)).firstOrNull;
       if (song == null) return;
       _picksGroup ? _openGroup(song.group, autoOpen: title) : _open(song);
     });

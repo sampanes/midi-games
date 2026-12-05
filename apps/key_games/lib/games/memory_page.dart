@@ -58,7 +58,7 @@ const memoryLevelsText = {
 };
 
 // Where the most stars won on [song] at [level] are kept (Settings.best).
-String memoryStarsKey(Difficulty level, Song song) => 'stars.memory.${level.name}.${song.title}';
+String memoryStarsKey(Difficulty level, Song song) => 'stars.memory.${level.name}.${song.progressTitle}';
 
 enum _Phase { watching, turn, between, done }
 

@@ -1,0 +1,225 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:key_games/app/services.dart';
+import 'package:key_games/app/settings.dart';
+import 'package:key_games/audio/synth.dart';
+import 'package:key_games/midi/midi_input.dart';
+import 'package:key_games/songs/song_import_page.dart';
+import 'package:key_games/songs/song_library.dart';
+import 'package:key_games/songs/song_pack.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _BundledSong extends CachingAssetBundle {
+  _BundledSong({this.duplicate = false});
+
+  static const path = 'assets/builtin/familiar.json';
+  static const alternative = 'assets/songs/familiar.json';
+  final bool duplicate;
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'AssetManifest.bin') {
+      return const StandardMessageCodec().encodeMessage({
+        path: [
+          {'asset': path},
+        ],
+        if (duplicate)
+          alternative: [
+            {'asset': alternative},
+          ],
+      })!;
+    }
+    if (key == path || key == alternative) {
+      return ByteData.sublistView(
+        Uint8List.fromList(
+          utf8.encode(
+            jsonEncode({
+              'title': key == path ? 'Familiar tune' : 'The familiar tune',
+              'group': 'Kids',
+              'notes': [
+                [60, 0, 300],
+              ],
+            }),
+          ),
+        ),
+      );
+    }
+    throw FlutterError('Asset does not exist: $key');
+  }
+}
+
+Map<String, Object> _entry(String id, String title, {int pitch = 64}) => {
+  'id': id,
+  'song': {
+    'title': title,
+    'group': 'Kids',
+    'notes': [
+      [pitch, 0, 200],
+    ],
+  },
+  'guide': {
+    'notes': [
+      [pitch, 0, 200],
+    ],
+    'left': [
+      [48, 0, 200],
+    ],
+    'beginner': [
+      [pitch - 12, 0, 200],
+    ],
+    'practice': true,
+  },
+};
+
+String _packJson(List<Map<String, Object>> entries, {int version = 1}) =>
+    jsonEncode({
+      'format': 'key-games-songs',
+      'version': version,
+      'songs': entries,
+    });
+
+void main() {
+  test('replacement, a new song and undo survive library restarts', () async {
+    final folder = await Directory.systemTemp.createTemp('key-games-import-');
+    addTearDown(() => folder.delete(recursive: true));
+    final asset = _BundledSong();
+    final library = SongLibrary(directory: () async => folder);
+    final first = SongPack.decode(
+      _packJson([
+        _entry('familiar', 'Renamed tune'),
+        _entry('new-tune', 'New tune'),
+      ]),
+    );
+    expect(await library.importPack(first, asset), 2);
+    expect(await library.importPack(first, asset), 0);
+
+    final restarted = SongLibrary(directory: () async => folder);
+    final songs = await restarted.songs(asset);
+    expect(songs.map((song) => song.title), ['New tune', 'Renamed tune']);
+    final renamed = songs.last;
+    expect(renamed.matchesTitle('Familiar tune'), isTrue);
+    expect(renamed.progressTitle, 'Familiar tune');
+    expect(renamed.guideLeft.single.note, 48);
+    expect(renamed.guideBeginner.single.note, 52);
+    expect(await restarted.canUndo(), isTrue);
+    expect(await restarted.undo(), isTrue);
+
+    final restored = SongLibrary(directory: () async => folder);
+    expect((await restored.songs(asset)).single.title, 'Familiar tune');
+    expect(await restored.canUndo(), isFalse);
+  });
+
+  test(
+    'an invalid pack or conflicting title leaves the library intact',
+    () async {
+      final library = SongLibrary();
+      final asset = _BundledSong();
+      await library.importPack(
+        SongPack.decode(_packJson([_entry('other-tune', 'Other tune')])),
+        asset,
+      );
+      expect(
+        () =>
+            SongPack.decode(_packJson([_entry('bad', 'Invalid', pitch: 200)])),
+        throwsFormatException,
+      );
+      expect(
+        () =>
+            SongPack.decode(_packJson([_entry('bad', 'Invalid')], version: 2)),
+        throwsFormatException,
+      );
+      expect(
+        () => SongPack.decode(
+          _packJson([_entry('a', 'First'), _entry('a', 'Second')]),
+        ),
+        throwsFormatException,
+      );
+      await expectLater(
+        library.importPack(
+          SongPack.decode(
+            _packJson([
+              _entry('familiar', 'Replacement'),
+              _entry('other-tune', 'Familiar tune'),
+            ]),
+          ),
+          asset,
+        ),
+        throwsFormatException,
+      );
+      expect((await library.songs(asset)).map((song) => song.title), [
+        'Familiar tune',
+        'Other tune',
+      ]);
+      expect(await library.undo(), isTrue);
+      expect((await library.songs(asset)).single.title, 'Familiar tune');
+    },
+  );
+
+  test(
+    'bundled copies with the same ID keep both lookup names after import',
+    () async {
+      final library = SongLibrary();
+      final asset = _BundledSong(duplicate: true);
+      expect(await library.songs(asset), hasLength(2));
+      await library.importPack(
+        SongPack.decode(_packJson([_entry('familiar', 'The familiar tune')])),
+        asset,
+      );
+      final song = (await library.songs(asset)).single;
+      expect(song.matchesTitle('Familiar tune'), isTrue);
+      expect(song.progressTitle, 'The familiar tune');
+    },
+  );
+
+  testWidgets('an imported tune can be opened then removed with undo', (
+    tester,
+  ) async {
+    const channel = MethodChannel('key_games/song_files');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickSongPack');
+      return Uint8List.fromList(
+        utf8.encode(_packJson([_entry('new-tune', 'New tune')])),
+      );
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.setMockInitialValues({});
+    final services = AppServices(
+      synth: Synth(),
+      midi: MidiInput(),
+      settings: (await Settings.load()),
+    );
+    addTearDown(services.dispose);
+    await tester.pumpWidget(
+      services.provide(
+        child: MaterialApp(
+          home: DefaultAssetBundle(
+            bundle: _BundledSong(),
+            child: SongImportPage(
+              guide: (song) => Scaffold(body: Text('Play ${song.title}')),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Import song pack'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 song imported.'), findsOneWidget);
+    await tester.tap(find.text('New tune'));
+    await tester.pumpAndSettle();
+    expect(find.text('Play New tune'), findsOneWidget);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo last import'));
+    await tester.pumpAndSettle();
+    expect(find.text('Previous versions restored.'), findsOneWidget);
+    expect(find.text('New tune'), findsNothing);
+  });
+}

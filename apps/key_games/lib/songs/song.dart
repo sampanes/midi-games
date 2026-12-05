@@ -20,27 +20,64 @@ class SongNote {
 }
 
 class Song {
-  const Song(this.title, this.notes, {this.group = 'Songs', this.backing = const [], this.guideNotes, this.guideDescription, this.guideLeft = const [], this.practiceGuide = false});
+  const Song(
+    this.title,
+    this.notes, {
+    this.id,
+    this.previousTitles = const [],
+    this.group = 'Songs',
+    this.backing = const [],
+    this.guideNotes,
+    this.guideDescription,
+    this.guideLeft = const [],
+    this.guideBeginner = const [],
+    this.practiceGuide = false,
+  });
 
-  factory Song.fromJson(Map<String, dynamic> json) {
-    List<SongNote> read(List? list) => [
-          for (final n in list ?? const [])
-            SongNote((n as List)[0] as int, n[1] as int, n[2] as int),
-        ];
+  factory Song.fromJson(
+    Map<String, dynamic> json, {
+    String? id,
+    List<String> previousTitles = const [],
+    Map<String, dynamic>? guide,
+  }) {
+    List<SongNote> read(Object? value) => [
+      for (final row in value as List? ?? const [])
+        SongNote(row[0] as int, row[1] as int, row[2] as int),
+    ];
+    final guideNotes = read(guide?['notes']);
     return Song(
       json['title'] as String,
-      read(json['notes'] as List),
+      read(json['notes']),
+      id: id,
+      previousTitles: previousTitles,
       group: json['group'] as String? ?? 'Songs',
-      backing: read(json['backing'] as List?),
+      backing: read(json['backing']),
+      guideNotes: guideNotes.isEmpty ? null : guideNotes,
+      guideDescription: guide?['description'] as String?,
+      guideLeft: read(guide?['left']),
+      guideBeginner: read(guide?['beginner']),
+      practiceGuide: guide?['practice'] == true,
     );
   }
 
   final String title;
+  final String? id;
+  final List<String> previousTitles;
+
+  // Existing scores and saved titles keep working after an imported rename.
+  String get progressTitle => previousTitles.firstOrNull ?? title;
+
+  bool matchesTitle(String value) {
+    final normalized = value.trim().toLowerCase();
+    return title.toLowerCase() == normalized ||
+        previousTitles.any((title) => title.toLowerCase() == normalized);
+  }
 
   // Optional unmodified, polyphonic part for the visual song guide.
   final List<SongNote>? guideNotes;
   final String? guideDescription;
   final List<SongNote> guideLeft;
+  final List<SongNote> guideBeginner;
   final bool practiceGuide;
 
   // The tune, one note at a time: what the player plays.
@@ -93,62 +130,89 @@ const scaleSong = Song('Scale', [
 // replaces it.
 Future<List<Song>> loadSongs(AssetBundle bundle) async {
   final manifest = await AssetManifest.loadFromAssetBundle(bundle);
+  final assets = manifest.listAssets().toSet();
   final byTitle = <String, Song>{};
   for (final folder in ['assets/builtin/', 'assets/songs/']) {
-    final paths = manifest
-        .listAssets()
+    final paths = assets
         .where((path) => path.startsWith(folder) && path.endsWith('.json'))
         .toList()
       ..sort();
     for (final path in paths) {
       final json = jsonDecode(await bundle.loadString(path)) as Map<String, dynamic>;
-      var song = Song.fromJson(json);
-      final guidePath = '${path.substring(0, path.length - 5)}.roll';
-      if (manifest.listAssets().contains(guidePath)) {
-        final guide = jsonDecode(await bundle.loadString(guidePath)) as Map<String, dynamic>;
-        List<SongNote> readRows(List<dynamic> rows) => [
-          for (final row in rows)
-            SongNote(row[0] as int, row[1] as int, row[2] as int),
-        ];
-        final notes = readRows(guide['notes'] as List);
-        if (notes.isNotEmpty) {
-          song = Song(song.title, song.notes, group: song.group, backing: song.backing,
-              guideNotes: notes, guideDescription: guide['description'] as String?,
-              guideLeft: readRows(guide['left'] as List? ?? const []),
-              practiceGuide: guide['practice'] == true);
-        }
-      }
+      final stem = path.substring(0, path.length - 5);
+      final guidePath = '$stem.roll';
+      final song = Song.fromJson(
+        json,
+        id: stem.substring(folder.length),
+        guide: assets.contains(guidePath)
+            ? jsonDecode(await bundle.loadString(guidePath)) as Map<String, dynamic>
+            : null,
+      );
       if (song.notes.isNotEmpty) byTitle[song.title] = song;
     }
   }
   return byTitle.values.toList()..sort((a, b) => a.title.compareTo(b.title));
 }
 
-enum SongPress { hit, finished, tooLow, tooHigh, miss, ignored }
+enum SongPress { hit, partial, finished, tooLow, tooHigh, miss, ignored }
 
 // Where the player is in a song. The octave matters (a melody can jump from
 // A up to the high A and back), but [shift] lets the keyboard's octave
 // buttons move everything by whole octaves without making a child "wrong".
 class SongRun {
-  const SongRun(this.song, {this.index = 0, this.misses = 0});
+  const SongRun(
+    this.song, {
+    this.index = 0,
+    this.misses = 0,
+    this.chords = false,
+    this._attacks = const {},
+  });
 
   final Song song;
   final int index;
   final int misses;
+  final bool chords;
+  final Set<int> _attacks;
 
   bool get done => index >= song.notes.length;
   SongNote? get current => done ? null : song.notes[index];
 
-  ({SongRun run, SongPress result}) press(int note, {int shift = 0}) {
-    final want = current;
-    if (want == null) return (run: this, result: SongPress.ignored);
-    final target = want.note + shift;
-    if (note != target) {
-      final missed = SongRun(song, index: index, misses: misses + 1);
-      if (pitchClass(note) != pitchClass(target)) return (run: missed, result: SongPress.miss);
-      return (run: missed, result: note < target ? SongPress.tooLow : SongPress.tooHigh);
+  int get _nextIndex {
+    if (done) return index;
+    var next = index + 1;
+    if (chords) {
+      final start = song.notes[index].startMs;
+      while (next < song.notes.length && song.notes[next].startMs == start) {
+        next++;
+      }
     }
-    final next = SongRun(song, index: index + 1, misses: misses);
+    return next;
+  }
+
+  Set<int> get targets {
+    final end = _nextIndex;
+    return {for (var i = index; i < end; i++) song.notes[i].note};
+  }
+
+  ({SongRun run, SongPress result}) press(int note, {int shift = 0, Set<int> held = const {}}) {
+    if (done) return (run: this, result: SongPress.ignored);
+    final required = {for (final pitch in targets) pitch + shift};
+    if (!required.contains(note)) {
+      final missed = SongRun(song, index: index, misses: misses + 1, chords: chords, attacks: _attacks);
+      final sameClass = required.where((pitch) => pitchClass(pitch) == pitchClass(note)).firstOrNull;
+      if (sameClass == null) return (run: missed, result: SongPress.miss);
+      return (run: missed, result: note < sameClass ? SongPress.tooLow : SongPress.tooHigh);
+    }
+    if (required.length > 1) {
+      final attacks = {..._attacks, note};
+      if (!required.every((pitch) => attacks.contains(pitch) && (pitch == note || held.contains(pitch)))) {
+        return (
+          run: SongRun(song, index: index, misses: misses, chords: chords, attacks: attacks),
+          result: SongPress.partial,
+        );
+      }
+    }
+    final next = SongRun(song, index: _nextIndex, misses: misses, chords: chords);
     return (run: next, result: next.done ? SongPress.finished : SongPress.hit);
   }
 }

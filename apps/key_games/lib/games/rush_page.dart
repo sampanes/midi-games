@@ -131,7 +131,7 @@ class _RushPageState extends State<RushPage> with TickerProviderStateMixin {
     if (given != null) {
       _songs = given;
     } else {
-      unawaited(loadSongs(rootBundle).then((songs) {
+      unawaited(AppServices.of(context).songLibrary.songs(rootBundle).then((songs) {
         if (mounted) _songs = songs;
       }, onError: (Object _) {}));
     }

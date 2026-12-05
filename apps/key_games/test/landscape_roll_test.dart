@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:key_games/midi/midi_input.dart';
 import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/songs/song_play_page.dart';
@@ -22,7 +23,7 @@ const landscapeSong = Song(
 );
 
 void main() {
-  testWidgets('practice excerpt shows the left hand only when selected', (
+  testWidgets('guide switches from the beginner line to playable two-hand chords', (
     tester,
   ) async {
     usePhone(tester, landscape: true);
@@ -31,20 +32,32 @@ void main() {
       [SongNote(64, 0, 300)],
       guideNotes: [SongNote(67, 0, 180), SongNote(69, 400, 180)],
       guideLeft: [SongNote(52, 0, 700)],
+      guideBeginner: [SongNote(55, 0, 180), SongNote(57, 400, 180)],
       practiceGuide: true,
     );
-    await pumpApp(tester, const SongGuidePage(song: song));
+    final services = await pumpApp(tester, const SongGuidePage(song: song));
     expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
-    await tester.tap(find.text('Left hand'));
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [55, 57]);
+    expect(find.text('Play right hand'), findsOneWidget);
+    await tester.tap(find.text('Both hands'));
     await tester.pump();
     expect(find.byKey(const ValueKey('roll-note-52')), findsOneWidget);
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note).toSet(), {52, 67, 69});
     expect(find.byKey(const ValueKey('song-roll-scroll')), findsOneWidget);
-    await tester.tap(find.text('Play right hand'));
+    await tester.tap(find.text('Play both hands'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     final play = tester.widget<SongPlayPage>(find.byType(SongPlayPage));
-    expect(play.song.notes.map((note) => note.note), [67, 69]);
-    expect(play.song.backing.single.note, 52);
+    expect(play.song.notes.map((note) => note.note).toSet(), {52, 67, 69});
+    expect(play.song.backing, isEmpty);
+    expect(play.chords, isTrue);
+    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {52, 67});
+    services.midi.feed(NoteEvent(52, 100, on: true));
+    await tester.pump();
+    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {52, 67});
+    services.midi.feed(NoteEvent(67, 100, on: true));
+    await tester.pump();
+    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {69});
     expect(play.recordStars, isFalse);
     await tester.pumpWidget(const SizedBox());
   });

@@ -173,13 +173,14 @@ def ticks_to_ms(tick, tempos, division):
     return ms + (tick - last_tick) * tempo / division / 1000
 
 
-def skyline(notes, division, lowest=False):
+def skyline(notes, division, lowest=False, keep_inner=False):
     """One line from a part that may hold chords or a bass line.
 
     Keeps the highest note of notes starting together (within 1/8 beat), and
     drops a lower note that starts while the kept melody note is still held
     (accompaniment under a long melody note, common in one-track piano files).
     With lowest, the same from below: the lowest note, dropping higher ones.
+    Keep inner attacks when the part to learn is a broken-chord keyboard line.
     """
     tolerance = max(1, division // 8)
     side = 1 if lowest else -1
@@ -189,7 +190,7 @@ def skyline(notes, division, lowest=False):
             last_start, last_end, last_note = result[-1]
             if start - last_start <= tolerance:
                 continue
-            if side * (note - last_note) > 0 and last_end - start > tolerance:
+            if not keep_inner and side * (note - last_note) > 0 and last_end - start > tolerance:
                 continue
         result.append((start, end, note))
     return result
@@ -320,8 +321,10 @@ def extract(path, options, canon=None):
     if not line:
         raise ValueError("melody part is empty")
     pitches = [n[2] for n in line]
-    shift = best_transpose(pitches) if options.get("transpose", True) else 0
-    shift += octave_shift([p + shift for p in pitches])
+    piano = canon is not None and canon.get('learn_part') == 'piano'
+    shift = best_transpose(pitches) if options.get("transpose", not piano) else 0
+    if not piano or min(pitches) + shift < LOW or max(pitches) + shift > HIGH:
+        shift += octave_shift([p + shift for p in pitches])
     origin = ticks_to_ms(line[0][0], tempos, division)
     notes = []
     cut = 0.0  # rest time taken out so far

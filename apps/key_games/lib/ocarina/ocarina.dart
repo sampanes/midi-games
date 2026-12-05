@@ -130,7 +130,7 @@ Song? fitOcarinaSong(Song song) {
   if (shift == null) return null;
   return Song(song.title, [
     for (final n in song.notes) SongNote(n.note + shift, n.startMs, n.lengthMs),
-  ], group: song.group);
+  ], id: song.id, previousTitles: song.previousTitles, group: song.group);
 }
 
 int _shiftRank(int shift) => (shift % 12 == 0 ? 0 : 128) + shift.abs();

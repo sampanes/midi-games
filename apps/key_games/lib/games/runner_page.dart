@@ -121,7 +121,7 @@ class _RunnerPageState extends State<RunnerPage> with SingleTickerProviderStateM
     if (given != null) {
       _songs = given;
     } else {
-      unawaited(loadSongs(rootBundle).then((songs) {
+      unawaited(AppServices.of(context).songLibrary.songs(rootBundle).then((songs) {
         if (mounted) _songs = songs;
       }, onError: (Object _) {}));
     }

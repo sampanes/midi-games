@@ -1,8 +1,15 @@
 #include "flutter_window.h"
 
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+#include <commdlg.h>
+#include <shlobj.h>
+
+#include <iterator>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "utils.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -25,6 +32,40 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  flutter::MethodChannel<flutter::EncodableValue> song_files(
+      flutter_controller_->engine()->messenger(), "key_games/song_files",
+      &flutter::StandardMethodCodec::GetInstance());
+  song_files.SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "libraryDirectory") {
+      PWSTR folder = nullptr;
+      if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder))) {
+        result->Error("storage", "Song library storage is unavailable.");
+        return;
+      }
+      const std::string path = Utf8FromUtf16(folder) + "\\Key Games\\songs";
+      CoTaskMemFree(folder);
+      result->Success(flutter::EncodableValue(path));
+    } else if (call.method_name() == "pickSongPack") {
+      wchar_t file[32768] = {};
+      OPENFILENAMEW picker = {};
+      picker.lStructSize = sizeof(picker);
+      picker.hwndOwner = GetHandle();
+      picker.lpstrFilter = L"Key Games song packs\0*.keygames.json;*.json\0\0";
+      picker.lpstrFile = file;
+      picker.nMaxFile = static_cast<DWORD>(std::size(file));
+      picker.lpstrTitle = L"Import a song pack";
+      picker.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+      if (GetOpenFileNameW(&picker)) {
+        result->Success(flutter::EncodableValue(Utf8FromUtf16(file)));
+      } else if (CommDlgExtendedError() != 0) {
+        result->Error("picker", "The system file picker is unavailable.");
+      } else {
+        result->Success();
+      }
+    } else {
+      result->NotImplemented();
+    }
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {

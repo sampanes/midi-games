@@ -63,4 +63,24 @@ void main() {
     expect(step.result, SongPress.hit);
     expect(step.run.press(60, shift: 12).result, SongPress.tooLow); // second C, an octave low
   });
+
+  test('two-hand practice waits for all new notes at each attack', () {
+    const song = Song('Duet', [
+      SongNote(43, 0, 500), SongNote(86, 0, 200),
+      SongNote(43, 500, 500), SongNote(84, 500, 200),
+    ]);
+    var run = const SongRun(song, chords: true);
+    var step = run.press(86, held: {86});
+    expect(step.result, SongPress.partial);
+    step = step.run.press(43, held: {43});
+    expect(step.result, SongPress.partial);
+    step = step.run.press(86, held: {43, 86});
+    expect(step.result, SongPress.hit);
+    run = step.run;
+    expect(run.index, 2);
+    step = run.press(84, held: {43, 84});
+    expect(step.result, SongPress.partial);
+    step = step.run.press(43, held: {43, 84});
+    expect(step.result, SongPress.finished);
+  });
 }

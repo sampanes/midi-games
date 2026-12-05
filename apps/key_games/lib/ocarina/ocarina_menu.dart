@@ -79,10 +79,10 @@ class _OcarinaSongsPageState extends State<OcarinaSongsPage> {
     final known = AppServices.of(context).settings.knownSongs.value
         .map((title) => title.toLowerCase())
         .toSet();
-    final songs = await loadSongs(DefaultAssetBundle.of(context));
+    final songs = await AppServices.of(context).songLibrary.songs(DefaultAssetBundle.of(context));
     return [
       for (final song in songs)
-        if (!widget.knownOnly || known.contains(song.title.toLowerCase()))
+        if (!widget.knownOnly || known.any(song.matchesTitle))
           ?fitOcarinaSong(song),
     ];
   }

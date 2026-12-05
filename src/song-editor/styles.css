@@ -179,10 +179,10 @@ button.wide { width: 100%; }
 .sheet-head input { flex: 1; }
 .sheet-body { flex: 1; overflow-y: auto; padding: 8px; }
 .sheet-body label { display: block; margin: 8px 0 14px; color: var(--muted); font-size: 13px; }
-.sheet-body label input { display: block; width: 100%; margin-top: 4px; }
+.sheet-body label :is(input, select) { display: block; width: 100%; margin-top: 4px; }
 .sheet-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 
-input {
+input, select {
   font: inherit;
   font-size: 16px;
   color: var(--text);
@@ -237,6 +237,11 @@ input {
 .part-row .meta { font-size: 12px; color: var(--muted); }
 .part-row button { padding: 0 10px; }
 .part-row button.on { background: #4a4060; border-color: #7a6a96; }
+.draft-choice {
+  width: 100%;
+  margin: 0 0 6px;
+  text-align: left;
+}
 
 .note { color: var(--muted); font-size: 13px; }
 

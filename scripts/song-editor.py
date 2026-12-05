@@ -24,6 +24,9 @@ import os
 import re
 import shutil
 import sys
+import tempfile
+from pathlib import Path
+from threading import RLock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -31,10 +34,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PAGE_DIR = os.path.join(ROOT, "src")
 PAGE_FOLDERS = ("song-editor", "games")
+SHARED_PAGE_FILES = {"/midi/pitch-classes.js"}
 DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
 SAMPLE_DIR = os.path.join(ROOT, "samples")
 MIDI_EXTENSIONS = (".mid", ".midi", ".kar")
 MAX_BODY = 2_000_000
+LEARN_PARTS = {'any': 'Right-hand tune', 'vocal': 'Sung melody', 'piano': 'Piano part'}
+WRITE_LOCK = RLock()
 CONTENT_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
 spec = importlib.util.spec_from_file_location("extract_melodies", os.path.join(HERE, "extract-melodies.py"))
@@ -43,11 +49,23 @@ spec.loader.exec_module(extractor)
 inspect_midi = extractor.inspect_midi
 SONG_DIR = extractor.SONG_DIR
 OUT_DIR = extractor.OUT_DIR
+BUILTIN_DIR = os.path.join(ROOT, 'apps', 'key_games', 'assets', 'builtin')
+
+
+def local_module(name, filename):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, filename))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+packs = local_module('export_song_pack', 'export-song-pack.py')
+practice = local_module('build_practice_guides', 'build-practice-guides.py')
 
 
 def file_hash(path):
     with open(path, "rb") as handle:
-        return hashlib.sha1(handle.read()).hexdigest()
+        return hashlib.sha256(handle.read()).hexdigest()
 
 
 def song_files():
@@ -76,7 +94,8 @@ def song_files():
                 dirs[:] = []
             for name in sorted(names):
                 path = os.path.join(folder, name)
-                if name.lower().endswith(MIDI_EXTENSIONS) and file_hash(path) not in known:
+                if (name.lower().endswith(MIDI_EXTENSIONS) and os.path.isfile(path)
+                        and file_hash(path) not in known):
                     files["downloads/" + os.path.relpath(path, DOWNLOADS).replace(os.sep, "/")] = path
     return files
 
@@ -162,6 +181,92 @@ def lyric_text(text):
     return "" if text.startswith("@") else text.strip()
 
 
+def generated_song(song_id):
+    source, name = song_id.split('/', 1)
+    folder = {'songs': OUT_DIR, 'samples': BUILTIN_DIR}.get(source)
+    if folder is None:
+        return None
+    path = Path(folder) / Path(name).with_suffix('.json').name
+    return path if path.is_file() else None
+
+
+def practice_recipe(source, name):
+    path = Path(SONG_DIR) / 'practice-picks.json'
+    if source == 'songs' and path.is_file():
+        recipe = json.loads(path.read_text(encoding='utf-8')).get(name, {})
+        if recipe.get('source', name) == name:
+            return recipe
+    return {}
+
+
+def candidate_lines(division, tracks, parts, index_of, automatic, recipe, programs, ms):
+    drafts = []
+
+    def add(label, indices, roles=(), added=(), reviewed=False):
+        if indices or added:
+            for draft in drafts:
+                if draft['kept'] == indices and draft['added'] == added:
+                    draft['roles'] = sorted(set(draft['roles']).union(roles))
+                    return
+            drafts.append({'label': label, 'kept': indices, 'added': added,
+                           'roles': list(roles), 'reviewed': reviewed})
+
+    # Reuse exact reviewed track and phrase choices where a recipe applies to
+    # this same MIDI. Its generated guide remains separately exportable.
+    part = recipe.get('right', {})
+    key = (part.get('track'), part.get('channel', 0) - 1)
+    role = recipe.get('learn_part')
+    roles = [role] if role in ('piano', 'vocal') else []
+    if key in parts:
+        start = round(recipe['from_beat'] * division)
+        end = round(recipe['to_beat'] * division)
+        if 'broken_chords' in part:
+            picked = practice.broken_chord_notes(tracks, part, division, start, end)
+            add('Reviewed piano pattern', [], roles,
+                [[ms(n.tick), ms(n.end), n.pitch] for n in picked], reviewed=True)
+        else:
+            step = recipe.get('snap_beats', 0) * division
+            tolerance = min(division / 16, step / 4)
+            starts = {
+                (practice.snap(start, step, tolerance), pitch): i
+                for (which, start, pitch), i in index_of.items() if which == key
+            }
+            picked = practice.pick_hand(tracks, part, division, start, end, step, tolerance)
+            identities = [(n.tick, n.pitch - part.get('octaves', 0) * 12) for n in picked]
+            add('Reviewed practice phrase', [starts[n] for n in identities if n in starts], roles)
+
+    add('Automatic MIDI pick', automatic)
+    names = extractor.track_names(tracks)
+    lyrics = extractor.sung_part(parts, extractor.lyric_ticks(tracks), division)
+    ranked = sorted((k for k in parts if k[1] != 9), key=lambda k: (
+        k == lyrics, extractor.melody_score(parts[k], k[1], names[k[0]]),
+    ), reverse=True)
+    seen = set()
+    for key in ranked:
+        fingerprint = tuple(sorted((start, pitch) for start, _, pitch in parts[key]))
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        track, channel = key
+        name = names[track].strip()
+        label = name or f'Track {track}, channel {channel + 1}'
+        roles = []
+        if key == lyrics or re.search(r'\b(vocals?|vox|voice|sung|singer)\b', name, re.I):
+            roles.append('vocal')
+        piano_name = re.search(r'piano|keyboard|rhodes|wurlitzer', name, re.I)
+        if piano_name or ('vocal' not in roles and 0 <= programs.get(key, -1) < 8):
+            roles.append('piano')
+        if len(drafts) >= 4 and not any(
+            sum(role in draft['roles'] for draft in drafts) < 2 for role in roles
+        ):
+            continue
+        if key == lyrics:
+            label += ' (matches lyric timing)'
+        line = extractor.skyline(parts[key], division, keep_inner='piano' in roles)[:extractor.DEFAULT_MAX_NOTES]
+        add(label, [index_of[(key, start, pitch)] for start, _, pitch in line], roles)
+    return drafts
+
+
 def load_song(song_id):
     path = song_files().get(song_id)
     if path is None:
@@ -201,14 +306,16 @@ def load_song(song_id):
         auto = []
 
     canon = extractor.read_canon(SONG_DIR, name) if source == "songs" else None
+    recipe = practice_recipe(source, name)
+    learn_part = (canon or {}).get('learn_part', recipe.get('learn_part', 'any'))
     saved = None
     if canon:
         free = {}
         for i, (key, start, end, note) in enumerate(notes):
-            free.setdefault((start, note), []).append(i)
+            free.setdefault((key, start, end, note), []).append(i)
         kept, added = [], []
         for start, end, note, track, channel in canon["notes"]:
-            matches = free.get((start, note))
+            matches = free.get(((track, channel - 1), start, end, note))
             if track >= 0 and matches:
                 kept.append(matches.pop(0))
             else:
@@ -216,6 +323,7 @@ def load_song(song_id):
         saved = {"kept": kept, "added": added}
 
     groups = sorted({p.get("group", "Songs") for p in picks.values()} | {"Songs"})
+    drafts = candidate_lines(division, tracks, parts, index_of, auto, recipe, programs, ms)
     return {
         "id": song_id,
         "source": source,
@@ -228,12 +336,94 @@ def load_song(song_id):
         "lyrics": [[ms(tick), lyric_text(text)] for tick, text in lyrics if lyric_text(text)],
         "auto": auto,
         "saved": saved,
+        "drafts": drafts,
+        "learn_part": learn_part,
+        "revision": file_hash(path),
+        "exportable": generated_song(song_id) is not None,
     }
 
 
-def safe_name(name):
-    stem = re.sub(r"[^a-z0-9]+", "-", os.path.splitext(name)[0].lower()).strip("-") or "song"
-    return stem + ".mid"
+def available_midi_name(name):
+    stem = (re.sub(r'[^a-z0-9]+', '-', Path(name).stem.lower()).strip('-') or 'song')[:100]
+    if re.fullmatch(r'con|prn|aux|nul|com[1-9]|lpt[1-9]', stem):
+        stem = 'song-' + stem
+    used = {path.stem.lower() for path in Path(SONG_DIR).glob('*')
+            if path.suffix.lower() in MIDI_EXTENSIONS}
+    used.update(path.stem.lower() for path in Path(OUT_DIR).glob('*.json'))
+    name = stem
+    number = 2
+    while name in used:
+        name = f'{stem}-{number}'
+        number += 1
+    return name + '.mid'
+
+
+def write_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=path.parent,
+                                     delete=False, newline='\n') as handle:
+        staged = Path(handle.name)
+        try:
+            json.dump(value, handle, separators=(',', ':'))
+        except BaseException:
+            handle.close()
+            staged.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def easy_bass(song):
+    """Choose occasional low attacks on the same clock as the right hand."""
+    top = min(note for note, _, _ in song['notes'])
+    by_attack = {}
+    for pitch, at, length in song['backing']:
+        if pitch >= min(60, top) or length < 200:
+            continue
+        key = at // 60  # one bass note per closely spaced group of attacks
+        candidate = (pitch, at, -length)
+        by_attack[key] = min(candidate, by_attack.get(key, candidate))
+    bass = []
+    next_at = 0
+    for pitch, at, negative_length in by_attack.values():
+        if at < next_at:
+            continue
+        while pitch < 48:
+            pitch += 12
+        if pitch >= top:
+            continue
+        bass.append([pitch, at, min(-negative_length, 1200)])
+        next_at = at + 1500
+    return bass
+
+
+def import_midi(filename, contents):
+    if Path(filename).suffix.lower() not in MIDI_EXTENSIONS:
+        raise ValueError('Choose a MIDI file (.mid, .midi or .kar).')
+    if not contents.startswith(b'MThd') or len(contents) < 14:
+        raise ValueError('This is not a Standard MIDI File.')
+    folder = Path(SONG_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+    with WRITE_LOCK:
+        for path in folder.iterdir():
+            if (path.suffix.lower() in MIDI_EXTENSIONS and path.is_file()
+                    and path.stat().st_size == len(contents) and path.read_bytes() == contents):
+                return {'id': 'songs/' + path.name}
+        target = folder / available_midi_name(filename)
+        with tempfile.NamedTemporaryFile('wb', dir=folder, delete=False) as handle:
+            staged = Path(handle.name)
+            handle.write(contents)
+        try:
+            _, _, parts, _ = extractor.load(staged)
+            if not any(channel != 9 for _, channel in parts):
+                raise ValueError('This MIDI has no pitched notes.')
+            os.replace(staged, target)
+        finally:
+            staged.unlink(missing_ok=True)
+    return {'id': 'songs/' + target.name}
 
 
 def save_song(song_id, body):
@@ -241,39 +431,72 @@ def save_song(song_id, body):
     if path is None:
         raise KeyError(song_id)
     source, name = song_id.split("/", 1)
-    if source in ("downloads", "samples"):
-        name = safe_name(os.path.basename(name))
-        stem = os.path.splitext(name)[0]
-        number = 2
-        while os.path.exists(os.path.join(SONG_DIR, name)):
-            name = f"{stem}-{number}.mid"
-            number += 1
-        shutil.copyfile(path, os.path.join(SONG_DIR, name))
-    division, tracks, parts, tempos = extractor.load(os.path.join(SONG_DIR, name))
+    if body.get('revision') is not None and body['revision'] != file_hash(path):
+        raise ValueError('The MIDI changed since you opened it. Reopen it before saving.')
+    guide_mode = body.get('guide', 'auto')
+    if guide_mode not in ('auto', 'right', 'bass'):
+        raise ValueError('Choose a practice guide style.')
+    previous = extractor.read_canon(SONG_DIR, name) if source == 'songs' else None
+    previous_part = (previous or {}).get('learn_part', practice_recipe(source, name).get('learn_part', 'any'))
+    learn_part = body.get('learn_part', previous_part)
+    if learn_part not in LEARN_PARTS:
+        raise ValueError('Choose which part to learn.')
+    copy_source = source in ('downloads', 'samples')
+    if copy_source:
+        name = available_midi_name(os.path.basename(name))
+    division, _, parts, tempos = extractor.load(path)
     notes = file_notes(parts)
     out = []
     for i in body.get("kept", []):
-        key, start, end, note = notes[int(i)]
+        if type(i) is not int or not 0 <= i < len(notes):
+            raise ValueError('A selected note is no longer in this MIDI.')
+        key, start, end, note = notes[i]
         out.append([start, end, note, key[0], key[1] + 1])
     for start_ms, end_ms, note in body.get("added", []):
+        if type(note) is not int or not 0 <= note <= 127 or not 0 <= start_ms < end_ms < 86_400_000:
+            raise ValueError('An added note has invalid pitch or timing.')
         start = ms_to_ticks(float(start_ms), tempos, division)
         end = max(start + 1, ms_to_ticks(float(end_ms), tempos, division))
         out.append([start, end, int(note), -1, 0])
     if not out:
         raise ValueError("no notes chosen")
     out.sort()
-    canon = {"source": name, "notes": out}
+    canon = {"source": name, "notes": out, "learn_part": learn_part}
     for field in ("title", "group"):
         value = str(body.get(field, "")).strip()
         if value:
+            if len(value) > (180 if field == 'title' else 80):
+                raise ValueError(f'The {field} is too long.')
             canon[field] = value
     canon_dir = os.path.join(SONG_DIR, "canon")
     os.makedirs(canon_dir, exist_ok=True)
     canon_path = os.path.join(canon_dir, os.path.splitext(name)[0] + ".json")
-    with open(canon_path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(canon, handle, separators=(",", ":"))
-    song = extractor.write_song(SONG_DIR, OUT_DIR, name, extractor.read_picks(SONG_DIR))
-    return {"id": "songs/" + name, "file": name, "notes": len(song["notes"])}
+    song_file = Path(OUT_DIR) / Path(name).with_suffix('.json').name
+    guide_file = song_file.with_suffix('.roll')
+    if previous and canon['notes'] == previous['notes'] and learn_part == previous_part and song_file.exists():
+        song = json.loads(song_file.read_text(encoding='utf-8'))
+        song.update({k: v for k, v in canon.items() if k in ('title', 'group')})
+    else:
+        options = extractor.read_picks(SONG_DIR).get(name, {})
+        song = extractor.extract(path, options, canon)
+        song['source'] = name
+    bass = easy_bass(song) if guide_mode == 'bass' else []
+    if guide_mode == 'bass' and not bass:
+        raise ValueError('No bass notes fit below this melody. Choose Right hand or Automatic.')
+    current_guide = json.loads(guide_file.read_text(encoding='utf-8')) if guide_file.exists() else None
+    if copy_source:
+        shutil.copyfile(path, os.path.join(SONG_DIR, name))
+    if (guide_mode != 'auto' or current_guide is None or learn_part != previous_part
+            or current_guide.get('editor_mode') == 'right'):
+        write_json(guide_file, {
+            'practice': True, 'notes': song['notes'], 'left': bass,
+            'editor_mode': 'bass' if bass else 'right',
+            'description': LEARN_PARTS[learn_part] + (' with occasional bass notes.' if bass else '.'),
+        })
+    write_json(canon_path, canon)
+    write_json(song_file, song)
+    return {"id": "songs/" + name, "file": name, "notes": len(song["notes"]),
+            "left": len(bass), "revision": file_hash(path)}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -310,8 +533,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, list_songs())
             if url.path == "/api/song":
                 return self.send_json(200, load_song(query.get("id", [""])[0]))
+            if url.path == '/api/pack':
+                song_id = query.get('id', [''])[0]
+                with WRITE_LOCK:
+                    if song_id:
+                        if song_id not in song_files() or not (path := generated_song(song_id)):
+                            raise KeyError(song_id)
+                        paths = [path]
+                    else:
+                        paths = packs.library_paths(Path(OUT_DIR))
+                    return self.send_json(200, packs.make_pack(paths))
         except KeyError:
             return self.send_json(404, {"error": "no such song"})
+        except ValueError as error:
+            return self.send_json(400, {'error': str(error)})
         except Exception as error:
             return self.send_json(500, {"error": str(error)})
         self.send_page(url.path)
@@ -319,15 +554,29 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.host_ok():
             return
+        origin = self.headers.get('Origin')
+        if origin is not None and origin != 'http://' + self.headers['Host']:
+            return self.send_json(403, {'error': 'forbidden origin'})
         url = urlparse(self.path)
-        if url.path != "/api/save":
+        if url.path not in ('/api/save', '/api/import-midi'):
             return self.send_json(404, {"error": "not found"})
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            return self.send_json(413, {"error": "too big"})
         try:
-            body = json.loads(self.rfile.read(length) or b"{}")
-            return self.send_json(200, save_song(parse_qs(url.query).get("id", [""])[0], body))
+            length = int(self.headers.get('Content-Length') or 0)
+            if not 0 < length <= MAX_BODY:
+                return self.send_json(413, {'error': 'This request is empty or too large.'})
+            query = parse_qs(url.query)
+            if url.path == '/api/import-midi':
+                if self.headers.get_content_type() != 'application/octet-stream':
+                    return self.send_json(415, {'error': 'Choose a MIDI file.'})
+                return self.send_json(200, import_midi(query.get('name', [''])[0], self.rfile.read(length)))
+            if self.headers.get_content_type() != 'application/json':
+                return self.send_json(415, {'error': 'Choose a tune to save.'})
+            body = json.loads(self.rfile.read(length))
+            with WRITE_LOCK:
+                response = save_song(query.get('id', [''])[0], body)
+                if body.get('export'):
+                    response['pack'] = packs.make_pack([generated_song(response['id'])])
+            return self.send_json(200, response)
         except KeyError:
             return self.send_json(404, {"error": "no such song"})
         except Exception as error:
@@ -337,7 +586,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", ""):
             path = "/song-editor/index.html"
         parts = [p for p in path.split("/") if p]
-        if len(parts) != 2 or parts[0] not in PAGE_FOLDERS or parts[1].startswith("."):
+        if (len(parts) != 2 or parts[1].startswith(".")
+                or (parts[0] not in PAGE_FOLDERS and path not in SHARED_PAGE_FILES)):
             return self.send_json(404, {"error": "not found"})
         full = os.path.join(PAGE_DIR, parts[0], parts[1])
         kind = CONTENT_TYPES.get(os.path.splitext(full)[1])

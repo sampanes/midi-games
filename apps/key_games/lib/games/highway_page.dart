@@ -62,7 +62,7 @@ const _bestNames = {
 
 // Where the most stars won on [song] at [level] are kept (Settings.best).
 String highwayStarsKey(Difficulty level, Song song) =>
-    'stars.highway.${_bestNames[level]}.${song.title}';
+    'stars.highway.${_bestNames[level]}.${song.progressTitle}';
 
 enum _Phase { playing, done }
 

@@ -11,11 +11,13 @@ import 'package:flutter/services.dart';
 import '../audio/synth.dart';
 import '../input/key_router.dart';
 import '../midi/midi_input.dart';
+import '../songs/song_library.dart';
 import 'settings.dart';
 
 class AppServices {
-  AppServices({required this.synth, required this.midi, required this.settings})
-      : router = KeyRouter(midi: midi, settings: settings, synth: synth) {
+  AppServices({required this.synth, required this.midi, required this.settings, SongLibrary? songLibrary})
+      : songLibrary = songLibrary ?? SongLibrary(),
+        router = KeyRouter(midi: midi, settings: settings, synth: synth) {
     settings.keySound.addListener(_applySound);
     settings.bandLevel.addListener(_applySound);
     _applySound();
@@ -42,7 +44,8 @@ class AppServices {
         // Public builds need no personal starter list.
       }
     }
-    final services = AppServices(synth: Synth(), midi: MidiInput(), settings: settings);
+    final services = AppServices(synth: Synth(), midi: MidiInput(), settings: settings,
+        songLibrary: SongLibrary.onDevice());
     unawaited(services.synth.start());
     unawaited(services.midi.start());
     services.router.start();
@@ -53,6 +56,7 @@ class AppServices {
   final MidiInput midi;
   final Settings settings;
   final KeyRouter router;
+  final SongLibrary songLibrary;
 
   // True while a MIDI keyboard is connected. A widget that asks is rebuilt
   // when one connects or goes away.

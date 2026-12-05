@@ -9,6 +9,7 @@ import '../app/theme.dart';
 import '../games/color_keys_rules.dart';
 import '../widgets/game_page.dart';
 import 'song.dart';
+import 'song_import_page.dart';
 import 'song_list_page.dart';
 import 'song_listen_page.dart';
 import 'song_play_page.dart';
@@ -34,24 +35,40 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
     if (widget.songs != null) {
       _songs = widget.songs;
     } else {
-      loadSongs(rootBundle).then(
+      _load();
+    }
+  }
+
+  void _load() {
+    AppServices.of(context).songLibrary.songs(rootBundle).then(
         (songs) {
-          if (mounted) setState(() => _songs = songs);
+          if (mounted) {
+            setState(() {
+              _songs = songs;
+              _error = null;
+            });
+          }
         },
         onError: (Object _) {
           if (mounted) {
             setState(() => _error = 'Could not load the song library.');
           }
         },
-      );
-    }
+    );
   }
 
   Song? _findSong(String title) {
     for (final song in _songs ?? const <Song>[]) {
-      if (song.title.toLowerCase() == title.toLowerCase()) return song;
+      if (song.matchesTitle(title)) return song;
     }
     return null;
+  }
+
+  Future<void> _imports() async {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SongImportPage(
+      guide: (song) => SongGuidePage(song: song),
+    )));
+    if (mounted && widget.songs == null) _load();
   }
 
   Future<void> _add() async {
@@ -203,7 +220,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
                 Card(
                   child: ListTile(
                     leading: Text(pitchClasses[_letters[i]].name),
-                    title: Text(visible[i]),
+                    title: Text(_findSong(visible[i])?.title ?? visible[i]),
                     subtitle: Text(
                       _songs == null
                           ? 'Checking library...'
@@ -223,6 +240,11 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
                 onPressed: _add,
                 icon: const Icon(Icons.add),
                 label: const Text('Add a song'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _imports,
+                icon: const Icon(Icons.file_open_outlined),
+                label: const Text('Song imports'),
               ),
               if (pages > 1)
                 TextButton(
@@ -250,27 +272,29 @@ class _SongGuidePageState extends State<SongGuidePage> {
   bool _showLeft = false;
 
   void _listen(List<SongNote> notes) {
-    // One consistent slower clock keeps the hands aligned in the preview.
-    final slow = Song(widget.song.title, [
+    final timeScale = _showLeft ? 1.0 : 1.5;
+    final preview = Song(widget.song.title, [
       for (final note in notes)
         SongNote(
           note.note,
-          (note.startMs * 1.5).round(),
-          (note.lengthMs * 1.5).round(),
+          (note.startMs * timeScale).round(),
+          (note.lengthMs * timeScale).round(),
         ),
     ]);
     Navigator.push(
       context,
-      MaterialPageRoute<void>(builder: (_) => SongListenPage(song: slow)),
+      MaterialPageRoute<void>(builder: (_) => SongListenPage(song: preview)),
     );
   }
 
-  void _play(List<SongNote> right, List<SongNote> left) {
+  void _play(List<SongNote> notes) {
+    final chords = _showLeft;
     Navigator.push(
       context,
       MaterialPageRoute<void>(
         builder: (_) => SongPlayPage(
-          song: Song(widget.song.title, right, backing: left),
+          song: Song(widget.song.title, notes),
+          chords: chords,
           recordStars: false,
         ),
       ),
@@ -280,9 +304,10 @@ class _SongGuidePageState extends State<SongGuidePage> {
   @override
   Widget build(BuildContext context) {
     final song = widget.song;
-    final right = song.guideNotes ?? song.notes;
+    final written = song.guideNotes ?? song.notes;
+    final right = !_showLeft && song.guideBeginner.isNotEmpty ? song.guideBeginner : written;
     final left = _showLeft ? song.guideLeft : const <SongNote>[];
-    final notes = left.isEmpty ? right : [...right, ...left];
+    final notes = left.isEmpty ? right : ([...right, ...left]..sort((a, b) => a.startMs.compareTo(b.startMs)));
     return GamePage(
       title: song.title,
       compactHeader: true,
@@ -298,28 +323,25 @@ class _SongGuidePageState extends State<SongGuidePage> {
                     spacing: 10,
                     children: [
                       if (song.guideLeft.isNotEmpty)
-                        FilterChip(
-                          label: const Text('Left hand'),
-                          selected: _showLeft,
-                          avatar: const Icon(
-                            Icons.circle,
-                            size: 13,
-                            color: _leftHandColor,
-                          ),
-                          onSelected: (show) =>
-                              setState(() => _showLeft = show),
+                        SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment(value: false, label: Text('Right hand')),
+                            ButtonSegment(value: true, label: Text('Both hands')),
+                          ],
+                          selected: {_showLeft},
+                          onSelectionChanged: (selection) => setState(() => _showLeft = selection.single),
                         )
                       else
                         const Text('Right hand'),
                       TextButton.icon(
                         onPressed: () => _listen(notes),
                         icon: const Icon(Icons.play_arrow_rounded),
-                        label: const Text('Hear it slowly'),
+                        label: Text(_showLeft ? 'Hear both hands' : 'Hear it slowly'),
                       ),
                       FilledButton.tonalIcon(
-                        onPressed: () => _play(right, left),
+                        onPressed: () => _play(notes),
                         icon: const Icon(Icons.piano_rounded),
-                        label: const Text('Play right hand'),
+                        label: Text(_showLeft ? 'Play both hands' : 'Play right hand'),
                       ),
                     ],
                   ),

@@ -192,9 +192,10 @@ time on screen or spread the notes out; the information button describes the
 source of the arrangement. Time markings are minutes and seconds.
 
 **My songs > Practice library** shows reviewed excerpts when the local build
-includes them. Pick **Hear it slowly** to hear the guide or **Play right hand**
-to work through it at your own pace. On tunes with a **Left hand** switch, you
-can show and hear a simple bass part alongside the melody.
+includes them. Start with **Right hand** and pick **Hear it slowly** or
+**Play right hand**. For tunes with a left-hand part, choose **Both hands** to
+see the full arrangement. **Hear both hands** plays it at the written tempo.
+**Play both hands** waits for the keys that start together before moving on.
 
 A title marked **Notes not added yet** is just a reminder. The app does not
 download music. Add a MIDI with the local song editor and local build workflow
@@ -202,11 +203,51 @@ below. To retain a polyphonic original MIDI part for the guide, use
 `scripts/build-song-roll.py` to create a `.roll` file alongside its song JSON.
 Run `python scripts/build-song-roll.py --help` for the track and channel options.
 For hand-edited practice recipes, `scripts/build-practice-guides.py` stages
-one-note right-hand excerpts and optional bass notes from named source parts.
-It keeps the source tempo map and snaps timing only where a recipe specifies a
-grid. Run it with `--help` for the staging and optional game-asset arguments.
+right-hand lines, optional bass, or both written parts from named source tracks.
+Run it with `--help` for the staging and optional game-asset arguments.
 Private song files are bundled only in local builds, not committed or included
 in GitHub release builds.
+
+### Reviewing a song against sheet music
+
+Use `scripts/review-song.py` to get a compact MIDI inventory or inspect just the
+notes relevant to the score. Tracks use zero-based numbers and channels are
+one-based. The report uses absolute MIDI quarter beats. Find the matching
+passage by its notes when the score and MIDI have different intros or pickups.
+
+```powershell
+python scripts/review-song.py inspect my-song
+python scripts/review-song.py inspect my-song --part 1:2 --from-beat 8 --to-beat 24
+.\scripts\Render-ScorePages.ps1 -Pdf 'private\scores\song.pdf' -Output 'private\songs\review\score-pages' -Page 1,2
+```
+
+The PDF command renders the requested pages through Windows PowerShell. A
+clear screenshot works as the visual reference too. Compare the relevant
+staves, tempo, octave marks, ties, and any unusual pitches or note lengths.
+Put checked arrangements in `private/songs/practice-picks.json`. For example,
+set `beginner_octaves` to `0` for a one-note right-hand line in the same octave,
+or `-1` to move the whole line down an octave. Set `as_written` on a MIDI hand
+to preserve its chords and overlapping holds.
+Use `beginner_notes` for a separate single-note melody when simplifying
+ornaments or shifting individual phrases into the beginner keyboard range.
+
+For a score with no MIDI, use `"source": null`, set `tempo_bpm`, and give
+each reviewed hand `written_notes` as `[MIDI pitch, start beat, length in
+beats]` rows. Use explicit phrase bounds and add the title and group for a new
+song. Add `checks` for `right`, `left`, or `beginner`. Each can have a `count`,
+`end_ms`, or `at_ms` map from a playback time to the exact `[pitch, lengthMs]`
+rows that should start there. Pick checkpoints from the score, including the
+start of the melody, a page turn, or a distinctive chord.
+
+```powershell
+python scripts/review-song.py stage my-song
+```
+
+Staging builds one song and validates its checks before writing the game chart,
+guide, and importable song pack to a fresh folder under `private/songs/review`.
+The accompanying `review.json` records note counts and hashes of the inputs
+and outputs. Import the pack through **Songs > My songs > Song imports** to
+hear and play it on the app.
 
 ## App: Key Games (Flutter, phone and PC)
 
@@ -432,6 +473,11 @@ The page lists the MIDI files in `private/songs`, the samples and your
 Downloads folder and shows a song as a piano roll: every note of every part in grey,
 the tune in color (the script's pick, until you save your own).
 
+- Drop a MIDI on the page or choose **Import MIDI** in the song picker.
+- Use **Parts → Part to learn** to choose **Sung melody** or **Piano part**
+  for each song. The editor filters its suggestions and remembers the choice
+  when you save. Try a reviewed phrase or a suggested track. **Next difference**
+  jumps to onsets where two drafts use different pitches.
 - Tap: tap a note to keep it in the tune or drop it. The tune is one note at
   a time, so keeping a chord note drops whatever the tune had there.
 - Keep / Drop: drag across notes to keep or drop many at once.
@@ -445,10 +491,20 @@ the tune in color (the script's pick, until you save your own).
 - Play plays the tune, or All plays the tune over the rest of the song.
   Parts shows and hides parts and keeps or drops a whole part.
 
-Save writes the chosen notes to `private/songs/canon/<name>.json` (a sample
-or a file from Downloads is copied into `private/songs` first) and rebuilds
-that song's melody and backing (every note not in the tune); build the app
-to play it. A canon file replaces the script's pick for that song.
+Save writes the chosen notes to `private/songs/canon/<name>.json` and regenerates
+the local song assets. **Save & export** also downloads a `.keygames.json` file.
+Under **Practice guide**, **Automatic** keeps an existing reviewed guide or
+generates a right-hand guide. Choose **Right hand + occasional bass** for a new
+two-hand guide with a few low notes from the source MIDI.
+Use **Export saved version** for a song you already approved or **Export library**
+to take the current local arrangements together.
+
+In Key Games on Windows or Android, open **Songs > My songs > Song imports**
+and choose **Import song pack**. Transfer the file to the device using your
+usual file sharing method. The app loads the imported notes into the games
+and practice guides alongside its bundled library. **Undo last import**
+restores the previous versions. The pack contains notes, timing, backing and
+the practice guide.
 
 ### Free Play
 

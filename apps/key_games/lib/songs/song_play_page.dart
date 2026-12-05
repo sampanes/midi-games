@@ -52,7 +52,7 @@ const songLevels = {
 };
 
 // Where the most stars won on [song] at [level] are kept (Settings.best).
-String stepsStarsKey(Difficulty level, Song song) => 'stars.steps.${level.name}.${song.title}';
+String stepsStarsKey(Difficulty level, Song song) => 'stars.steps.${level.name}.${song.progressTitle}';
 
 class SongPlayPage extends StatefulWidget {
   const SongPlayPage({
@@ -60,11 +60,13 @@ class SongPlayPage extends StatefulWidget {
     required this.song,
     this.difficulty = Difficulty.easy,
     this.recordStars = true,
+    this.chords = false,
   });
 
   final Song song;
   final Difficulty difficulty;
   final bool recordStars;
+  final bool chords;
 
   @override
   State<SongPlayPage> createState() => _SongPlayPageState();
@@ -78,7 +80,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
   final GlobalKey<SparksState> _sparksKey = GlobalKey();
   late final AnimationController _shake =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 380));
-  late SongRun _run = SongRun(widget.song);
+  late SongRun _run = SongRun(widget.song, chords: widget.chords);
 
   // Stars for the walk just finished.
   int _stars = 0;
@@ -94,7 +96,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
   String? _nudge;
   Timer? _nudgeTimer;
 
-  int get _shift => _base - 48;
+  int get _shift => widget.chords ? 0 : _base - 48;
   bool get _glow => widget.difficulty == Difficulty.easy;
   bool get _colored => !widget.difficulty.atLeast(Difficulty.hard);
   bool get _hidden => widget.difficulty == Difficulty.expert;
@@ -143,9 +145,11 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
   }
 
   void _hint() {
-    final want = _run.current;
-    if (want == null || _listening) return;
-    _synth.blip(want.note + _shift, velocity: 55, lengthMs: 450);
+    if (_listening) return;
+    for (final pitch in _run.targets) {
+      final note = pitch + _shift;
+      if (!_held.contains(note)) _synth.blip(note, velocity: 55, lengthMs: 450);
+    }
   }
 
   void _onNote(NoteEvent event) {
@@ -162,8 +166,9 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
     });
     final want = _run.current;
     if (want == null || _listening || _celebrating) return;
-    final target = want.note + _shift;
-    final step = _run.press(event.note, shift: _shift);
+    final sameClass = _run.targets.where((pitch) => pitchClass(pitch) == pitchClass(event.note)).firstOrNull;
+    final target = (sameClass ?? want.note) + _shift;
+    final step = _run.press(event.note, shift: _shift, held: _held);
     setState(() => _run = step.run);
     switch (step.result) {
       case SongPress.hit:
@@ -175,6 +180,10 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
         _echo.cancel();
         _burst(event.note - _shift, 40);
         _finish();
+        _showNudge(null);
+      case SongPress.partial:
+        _echo.cancel();
+        _armHint();
         _showNudge(null);
       case SongPress.tooLow:
         _missed(event.note, target, 'Higher!');
@@ -240,7 +249,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
     });
     var endMs = 0;
     for (final n in widget.song.notes) {
-      if (n.startMs > _playbackCapMs) break;
+      if (widget.recordStars && n.startMs > _playbackCapMs) break;
       final length = max(80, n.lengthMs - 20);
       _later(Duration(milliseconds: n.startMs), () {
         _synth.noteOn(n.note, 85);
@@ -253,7 +262,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
       endMs = max(endMs, n.startMs + length);
     }
     for (final n in widget.song.backing) {
-      if (n.startMs > _playbackCapMs) break;
+      if (widget.recordStars && n.startMs > _playbackCapMs) break;
       _later(Duration(milliseconds: n.startMs), () => _synth.band(n.note, lengthMs: n.lengthMs));
     }
     _later(Duration(milliseconds: endMs + 600), () => setState(() => _listening = false));
@@ -261,7 +270,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
 
   void _restart() {
     setState(() {
-      _run = SongRun(widget.song);
+      _run = SongRun(widget.song, chords: widget.chords);
       _nudge = null;
     });
     _later(const Duration(milliseconds: 500), _hint);
@@ -352,7 +361,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
             child: PianoStrip(
               base: _base,
               span: _span,
-              targetNote: _listening || want == null || !_glow ? null : want.note + _shift,
+              targetNotes: _listening || !_glow ? const {} : {for (final pitch in _run.targets) pitch + _shift},
               plain: !_colored,
               held: _held,
               onNoteOn: (note) => _onNote(NoteEvent(note, 100, on: true)),
@@ -375,7 +384,19 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
         return Stack(
           clipBehavior: Clip.hardEdge,
           children: [
-            if (want != null)
+            if (want != null && widget.chords)
+              Center(
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    for (final note in _run.targets)
+                      Chip(label: Text('${pitchClasses[pitchClass(note)].name}${note ~/ 12 - 1}')),
+                  ],
+                ),
+              )
+            else if (want != null)
               AnimatedBuilder(
                 animation: _shake,
                 builder: (context, child) => Transform.translate(
