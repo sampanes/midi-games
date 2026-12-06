@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/games/difficulty.dart';
 import 'package:key_games/games/rush_page.dart';
 import 'package:key_games/games/rush_rules.dart';
+import 'package:key_games/midi/midi_input.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/widgets/piano_strip.dart';
 
@@ -40,16 +41,22 @@ void main() {
     expect(step.state.upcoming, [62, 64, 65, 67]);
   });
 
-  test('easy: the part of the keyboard is the answer, and a wrong part costs nothing', () {
+  test('easy: a wrong part pauses rapid guessing before the same target can score', () {
     final feed = WalkRushFeed(Random(2), rushZones);
     final state = RushState.start(feed);
     expect(pressRush(state, state.target, feed, exact: true).result, RushResult.hit);
     final wrong = pressRush(state, (state.target + 1) % 3, feed, exact: true);
     expect(wrong.result, RushResult.miss);
-    expect(wrong.state.frozen, isFalse);
+    expect(wrong.state.frozen, isTrue);
+    expect(pressRush(wrong.state, state.target, feed, exact: true).result, RushResult.frozen);
+    var waiting = wrong.state;
+    for (var t = 0; t < rushGuessFreezeMs; t += rushTickMs) {
+      waiting = rushTick(waiting);
+    }
+    expect(pressRush(waiting, state.target, feed, exact: true).result, RushResult.hit);
   });
 
-  test('medium: any octave counts and a wrong key costs nothing', () {
+  test('medium: any octave counts and a wrong key pauses guessing', () {
     final feed = WalkRushFeed(Random(2), rushKeys);
     final state = RushState.start(feed);
     final low = state.target - 12;
@@ -57,12 +64,12 @@ void main() {
 
     final wrong = pressRush(state, state.target + 1, feed);
     expect(wrong.result, RushResult.miss);
-    expect(wrong.state.frozen, isFalse);
+    expect(wrong.state.frozen, isTrue);
   });
 
   test('real: the octave matters, and a wrong key freezes while the clock runs', () {
     final feed = SongRushFeed([60, 72, 60, 72]);
-    var step = pressRush(RushState.start(feed), 72, feed, exact: true, freeze: true);
+    var step = pressRush(RushState.start(feed), 72, feed, exact: true, freezeMs: rushFreezeMs);
     expect(step.result, RushResult.miss);
     expect(step.state.frozen, isTrue);
     expect(pressRush(step.state, 60, feed, exact: true, freeze: true).result, RushResult.frozen);
@@ -109,7 +116,7 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
     expect(timeLeft(tester), 1);
 
-    // Easy never freezes, so one touch in each part finds the one asked for.
+    // One touch in each part finds the answer, allowing for the retry pause.
     await startRushClock(tester);
     expect(find.text('0'), findsNothing);
     expect(find.text('Song: Scale'), findsOneWidget);
@@ -127,6 +134,37 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('easy rush blocks rapid guesses and lets a careful retry through', (tester) async {
+    usePhone(tester);
+    final services = await pumpApp(tester, RushPage(random: Random(5), songs: const []));
+    await tester.pump(const Duration(milliseconds: 2700));
+    final initial = RushState.start(WalkRushFeed(Random(5), rushZones));
+    const keys = [48, 60, 72];
+
+    Future<void> playZone(int zone) async {
+      services.midi.feed(NoteEvent(keys[zone], 100, on: true));
+      services.midi.feed(NoteEvent(keys[zone], 0, on: false));
+      await tester.pump();
+    }
+
+    await playZone((initial.target + 1) % 3);
+    expect(find.text('Wait, then try'), findsOneWidget);
+    await playZone(initial.target);
+    expect(find.text('0'), findsOneWidget);
+    expect(timeLeft(tester), 1);
+    await tester.pump(const Duration(milliseconds: rushGuessFreezeMs));
+    await playZone(initial.target);
+    expect(find.text('1'), findsOneWidget);
+
+    final next = initial.upcoming[1];
+    await playZone((next + 1) % 3);
+    await playZone(next);
+    expect(find.text('1'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: rushGuessFreezeMs + rushTickMs));
+    await playZone(next);
+    expect(find.text('2'), findsOneWidget);
   });
 
   testWidgets('easy rush plays by touch alone on the one octave of a phone', (tester) async {

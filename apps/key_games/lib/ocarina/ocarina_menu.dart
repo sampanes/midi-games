@@ -33,6 +33,35 @@ final _quickCombos = [
     ]),
 ];
 
+// Optional personal tunes stay in the ocarina assets, outside the song
+// library used by the other games. Both ocarina lists read the same notes.
+Future<List<Song>> _loadPersonalCombos(AssetBundle bundle, {String group = 'Songs'}) async {
+  const path = 'assets/ocarina/quick-combos.json';
+  final manifest = await AssetManifest.loadFromAssetBundle(bundle);
+  if (!manifest.listAssets().contains(path)) return [];
+  final rows = jsonDecode(await bundle.loadString(path)) as List<dynamic>;
+  final songs = <Song>[];
+  for (final row in rows) {
+    final song = Song.fromJson({'group': group, ...row as Map<String, dynamic>});
+    if (song.title.trim().isEmpty || song.notes.isEmpty) {
+      throw const FormatException('A combo needs a title and notes.');
+    }
+    var lastStart = -1;
+    for (final note in song.notes) {
+      if (!isOcarinaNote(note.note) || note.startMs <= lastStart || note.lengthMs <= 0) {
+        throw const FormatException('Invalid ocarina combo notes.');
+      }
+      lastStart = note.startMs;
+    }
+    final last = song.notes.last;
+    if (song.endMs != null && song.endMs! < last.startMs + last.lengthMs) {
+      throw const FormatException('A combo cannot end before its last note.');
+    }
+    songs.add(song);
+  }
+  return songs;
+}
+
 class OcarinaMenu extends StatelessWidget {
   const OcarinaMenu({super.key});
 
@@ -101,31 +130,7 @@ class _QuickCombosPageState extends State<_QuickCombosPage> {
 
   Future<List<Song>> _load() async {
     final bundle = DefaultAssetBundle.of(context);
-    const path = 'assets/ocarina/quick-combos.json';
-    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
-    if (!manifest.listAssets().contains(path)) return _quickCombos;
-    final rows = jsonDecode(await bundle.loadString(path)) as List<dynamic>;
-    final songs = <Song>[];
-    for (final row in rows) {
-      final song = Song.fromJson(row as Map<String, dynamic>);
-      if (song.title.trim().isEmpty || song.notes.isEmpty) {
-        throw const FormatException('A combo needs a title and notes.');
-      }
-      var lastStart = -1;
-      for (final note in song.notes) {
-        if (!isOcarinaNote(note.note) || note.startMs <= lastStart ||
-            note.lengthMs <= 0) {
-          throw const FormatException('Invalid ocarina combo notes.');
-        }
-        lastStart = note.startMs;
-      }
-      final last = song.notes.last;
-      if (song.endMs != null && song.endMs! < last.startMs + last.lengthMs) {
-        throw const FormatException('A combo cannot end before its last note.');
-      }
-      songs.add(song);
-    }
-    return [...songs, ..._quickCombos];
+    return [...await _loadPersonalCombos(bundle), ..._quickCombos];
   }
 
   @override
@@ -173,12 +178,32 @@ class _OcarinaSongsPageState extends State<OcarinaSongsPage> {
     final known = AppServices.of(context).settings.knownSongs.value
         .map((title) => title.toLowerCase())
         .toSet();
-    final songs = await AppServices.of(context).songLibrary.songs(DefaultAssetBundle.of(context));
-    return [
+    final bundle = DefaultAssetBundle.of(context);
+    final songs = await AppServices.of(context).songLibrary.songs(bundle);
+    final lessons = <Song>[
       for (final song in songs)
         if (!widget.knownOnly || known.any(song.matchesTitle))
           ?fitOcarinaSong(song),
     ];
+    List<Song> personal;
+    try {
+      personal = await _loadPersonalCombos(bundle, group: 'Games');
+    } on FormatException {
+      personal = [];
+    } on TypeError {
+      personal = [];
+    } on RangeError {
+      personal = [];
+    } on FlutterError {
+      personal = [];
+    }
+    for (final song in personal) {
+      if ((!widget.knownOnly || known.any(song.matchesTitle)) &&
+          !lessons.any((existing) => existing.matchesTitle(song.title))) {
+        lessons.add(song);
+      }
+    }
+    return lessons..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
   }
 
   @override

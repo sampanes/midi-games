@@ -576,8 +576,10 @@ in Song Steps), shown on its card in the song list.
 A mystery note plays and the child finds it by sound alone: nothing glows.
 Any octave counts. A wrong key is followed by the right note nearest to it,
 the mystery note replays after a quiet spell (or a tap on the circle), and
-after two wrong tries the answer lights up (found that way, it earns no
-star). Six stars move up a level: high or low, then C G, then C E G, then
+after two wrong tries the answer lights up. A correct first attempt earns a
+star; finding it after a guess still moves on. Answers pressed together count
+as one wrong attempt, even if one happens to be right. Six stars move up a
+level: high or low, then C G, then C E G, then
 C D E F G, then all white keys, then all twelve. High or low plays a very
 low or very high note, and any key in the low or high half of the keyboard
 picture answers (the halves are colored and named). The letters a level
@@ -599,12 +601,12 @@ moves the tiles down a row. Three ways to play:
 
 - Easy: the board has three lanes, the low, middle and high part of the
   keyboard, lined up with the parts of the keyboard picture (tinted and
-  named, the part to press lit). Any key in the part counts, so mashing works.
+  named, the part to press lit). Any key in the right part counts.
 - Medium: one octave is shown and only C, E and G are used, any octave
   counts.
 - On both, each hit plays the next note of a random bundled song (or a scale
   when none are bundled) instead of the key pressed, so the melody comes out,
-  and a wrong key makes no sound and costs nothing.
+  and a wrong key makes no sound and briefly pauses scoring before a retry.
 - Real (the Hard slot): the keys are a random song's own notes in order, on their own keys,
   and each key sounds as itself. A wrong key plays itself and then the right
   note and freezes scoring for that moment while the clock runs.
@@ -630,10 +632,11 @@ keys from the lowest lane to the highest, in the octave last played. Hard
 every letter with sharps and flats, any octave; Expert the exact keys at full
 speed. Best scores and the most stars per song and level are kept on the
 device (Medium keeps the scores it had when it was Easy). A wrong key
-plays itself and then the right note, and that note is missed; a key with
-nothing due just plays.
+plays itself and then the right note, and that note is missed. Extra keys
+break the streak; the first two are forgiven for score and stars, and further
+ones reduce both. One quick correction after a missed note is free.
 Streaks of 10, 20 and 30 raise the score multiplier, and the end shows up to
-three stars by the share of notes hit.
+three stars by the share of notes hit, adjusted for extra presses.
 
 ### Key Runner (Arcade)
 

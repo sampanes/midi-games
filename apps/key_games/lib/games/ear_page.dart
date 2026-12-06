@@ -34,6 +34,7 @@ import 'ear_rules.dart';
 const _hitDelay = Duration(milliseconds: 1300);
 const _levelUpDelay = Duration(milliseconds: 3000);
 const _idleReplay = Duration(seconds: 7);
+const _attemptWindow = Duration(milliseconds: 180);
 
 // The mystery note is played around middle C.
 const _mysteryOctave = 60;
@@ -84,6 +85,8 @@ class _EarPageState extends State<EarPage> with TickerProviderStateMixin {
   late final MissEcho _echo = MissEcho(_synth);
   Timer? _advanceTimer;
   Timer? _replayTimer;
+  Timer? _attemptTimer;
+  final List<({int note, int answer})> _attempts = [];
   bool _celebrating = false;
   int _base = 48;
   final Set<int> _held = {};
@@ -100,6 +103,7 @@ class _EarPageState extends State<EarPage> with TickerProviderStateMixin {
   void dispose() {
     _advanceTimer?.cancel();
     _replayTimer?.cancel();
+    _attemptTimer?.cancel();
     _echo.cancel();
     for (final note in _held) {
       _synth.noteOff(note);
@@ -143,23 +147,38 @@ class _EarPageState extends State<EarPage> with TickerProviderStateMixin {
       setState(() => _held.remove(event.note));
       return;
     }
+    if (_held.contains(event.note)) return;
     _synth.noteOn(event.note, event.velocity);
     final base = fitBase(_base, event.note);
     final answer = _state.zoned
         ? zoneOf(event.note, pictureKeys(context, base), earZoneCount)
         : event.note;
-    final result = pressEarNote(_state, answer, onlyChoices: _helped);
     setState(() {
-      _state = result.state;
       _base = base;
       _held.add(event.note);
     });
+    if (_state.locked) return;
+    _attempts.add((note: event.note, answer: answer));
+    _attemptTimer ??= Timer(_attemptWindow, _resolveAttempt);
+  }
+
+  void _resolveAttempt() {
+    _attemptTimer = null;
+    if (!mounted || _attempts.isEmpty) return;
+    final attempts = List.of(_attempts);
+    _attempts.clear();
+    final wrong = attempts.where((attempt) =>
+        (_state.zoned ? attempt.answer : pitchClass(attempt.answer)) != _state.target);
+    final played = (wrong.isEmpty ? attempts.first : wrong.first).note;
+    final result = pressEarAttempt(_state, attempts.map((attempt) => attempt.answer),
+        onlyChoices: _helped);
+    setState(() => _state = result.state);
     for (final effect in result.effects) {
       switch (effect) {
         case EarEffect.miss:
           _shake.forward(from: 0);
-          _echo.play(event.note,
-              _state.zoned ? _mysteryNote : nearestOfClass(event.note, _state.target));
+          _echo.play(played,
+              _state.zoned ? _mysteryNote : nearestOfClass(played, _state.target));
           _scheduleReplay(MissEcho.length + _idleReplay);
         case EarEffect.reveal:
           break;
@@ -224,6 +243,9 @@ class _EarPageState extends State<EarPage> with TickerProviderStateMixin {
   // Tapping the level chip moves to the next level (and wraps around).
   void _nextLevel() {
     _advanceTimer?.cancel();
+    _attemptTimer?.cancel();
+    _attemptTimer = null;
+    _attempts.clear();
     setState(() {
       _state = EarState.start((_state.level + 1) % earLevels.length, _random);
       _celebrating = false;

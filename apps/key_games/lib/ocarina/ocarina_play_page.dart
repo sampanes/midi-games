@@ -35,10 +35,14 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
   final Map<_Key, int> _held = {};
   Timer? _stepTimer;
   Timer? _releaseTimer;
+  final ScrollController _overviewScroll = ScrollController();
+  int _overviewColumns = 1;
+  double _overviewRowHeight = 0;
   int _index = 0;
   int _lastNote = 72;
   bool _auto = false;
   bool _gettingReady = false;
+  bool _overview = true;
 
   bool get _lesson => _notes.isNotEmpty;
   bool get _done => _lesson && _index == _notes.length;
@@ -57,6 +61,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
     _lifecycle.dispose();
     _stepTimer?.cancel();
     _releaseTimer?.cancel();
+    _overviewScroll.dispose();
     _voice.stop();
     super.dispose();
   }
@@ -142,6 +147,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
       _auto = true;
       _gettingReady = true;
     });
+    _followOverview();
     _stepTimer = Timer(const Duration(seconds: 2), _previewStep);
   }
 
@@ -162,12 +168,101 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
         return;
       }
       setState(() => _index = next);
+      _followOverview();
       if (_done) {
         _stop();
       } else {
         _previewStep();
       }
     });
+  }
+
+  void _followOverview() {
+    if (!_overview || !_auto || !_overviewScroll.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_auto || !_overviewScroll.hasClients) return;
+      final row = _index ~/ _overviewColumns;
+      final position = _overviewScroll.position;
+      final top = row * _overviewRowHeight;
+      if (top < position.pixels || top + _overviewRowHeight > position.pixels + position.viewportDimension) {
+        final target = top < position.pixels
+            ? top
+            : top + _overviewRowHeight - position.viewportDimension;
+        _overviewScroll.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+      }
+    });
+  }
+
+  Widget _songOverview(double scale, OcarinaHoles holes) {
+    return Column(
+      children: [
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _togglePreview,
+              icon: Icon(_auto ? Icons.pause_rounded : Icons.play_arrow_rounded),
+              label: Text(_auto ? 'Pause' : 'Play slowly'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => setState(() => _overview = false),
+              icon: const Icon(Icons.zoom_in),
+              label: const Text('One note'),
+            ),
+            if (widget.combo && _done) NextSongButton(scale: scale),
+            _HoleLegend(scale: scale),
+          ],
+        ),
+        if (_gettingReady) const Text('Get ready…'),
+        Expanded(
+          child: LayoutBuilder(builder: (context, constraints) {
+            final columns = constraints.maxWidth > 750 ? 6 :
+                constraints.maxWidth > 340 ? 3 : 2;
+            const spacing = 4.0;
+            const aspect = 1.62;
+            _overviewColumns = columns;
+            _overviewRowHeight =
+                (constraints.maxWidth - spacing * (columns - 1)) / columns / aspect + spacing;
+            return GridView.builder(
+              key: const ValueKey('ocarina-song-overview'),
+              controller: _overviewScroll,
+              padding: const EdgeInsets.all(2),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                childAspectRatio: aspect,
+                crossAxisSpacing: spacing,
+                mainAxisSpacing: spacing,
+              ),
+              itemCount: _notes.length,
+              itemBuilder: (context, index) {
+                final active = index == _index;
+                return Material(
+                  color: active ? const Color(0xFF564970) : const Color(0xFF292438),
+                  borderRadius: BorderRadius.circular(8),
+                  child: InkWell(
+                    key: ValueKey('ocarina-note-$index'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _move(index),
+                    child: Column(
+                      children: [
+                        Text('${index + 1}. ${ocarinaNoteName(_notes[index].note)}',
+                            style: TextStyle(fontWeight: FontWeight.bold,
+                                fontSize: 15 * scale, color: FingeringDiagram.clay)),
+                        Expanded(child: FingeringDiagram(
+                          note: _notes[index].note, layout: holes, showLabels: false,
+                        )),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+      ],
+    );
   }
 
   Widget _controls(double scale) {
@@ -209,6 +304,12 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
           spacing: 8,
           runSpacing: 6,
           children: [
+            if (_lesson)
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _overview = true),
+                icon: const Icon(Icons.grid_view_rounded),
+                label: const Text('All notes'),
+              ),
             if (!_done)
               OutlinedButton.icon(
                 onPressed: _auto ? null : _hear,
@@ -251,6 +352,9 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
       onNote: _onMidi,
       body: LayoutBuilder(
         builder: (context, constraints) {
+          if (_lesson && _overview) {
+            return _songOverview(scale, settings.ocarinaHoles.value);
+          }
           final sideBySide =
               constraints.maxWidth > 600 &&
               constraints.maxWidth > constraints.maxHeight * 1.55;

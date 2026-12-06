@@ -9,8 +9,8 @@
 // the part counts, and the board's three lanes line up with the parts of the
 // keyboard picture. Medium shows one octave and uses its keys C, E and G.
 // On both, every hit plays the next note of a song, whatever key was
-// pressed, so the melody comes out, and a wrong key makes no sound and costs
-// nothing.
+// pressed, so the melody comes out. A wrong key briefly pauses scoring so
+// sweeping through guesses does not keep advancing the board.
 // Real plays a song's own notes on their own keys: each key sounds as
 // itself, and a wrong key plays itself and then the right note and freezes
 // scoring for that moment.
@@ -161,6 +161,7 @@ class _RushPageState extends State<RushPage> with TickerProviderStateMixin {
   void _resetRound() {
     _clock?.cancel();
     _clock = null;
+    _timers.cancelAll();
     _echo.cancel();
     _state = const RushState(upcoming: []);
     _phase = _Phase.countdown;
@@ -227,6 +228,7 @@ class _RushPageState extends State<RushPage> with TickerProviderStateMixin {
       setState(() => _held.remove(event.note));
       return;
     }
+    if (_held.contains(event.note)) return;
     setState(() {
       _held.add(event.note);
       if (_real || _zones) _base = fitBase(_base, event.note);
@@ -236,11 +238,11 @@ class _RushPageState extends State<RushPage> with TickerProviderStateMixin {
       return;
     }
     final target = _state.target;
-    // No freeze before the clock runs: only its ticks would end it.
     // Easy answers with the part of the keyboard the key is in.
     final answer = _zones ? zoneOf(event.note, _span, rushZoneCount) : event.note - _shift;
+    final freezeMs = _real && _clock != null ? rushFreezeMs : rushGuessFreezeMs;
     final step = pressRush(_state, answer, _feed,
-        exact: _real || _zones, freeze: _real && _clock != null);
+        exact: _real || _zones, freezeMs: freezeMs);
     setState(() => _state = step.state);
     switch (step.result) {
       case RushResult.hit:
@@ -260,6 +262,14 @@ class _RushPageState extends State<RushPage> with TickerProviderStateMixin {
         );
       case RushResult.miss:
         _shake.forward(from: 0);
+        // Before the first hit there is no game clock to end the pause.
+        if (_clock == null) {
+          _later(Duration(milliseconds: freezeMs), () {
+            if (_phase == _Phase.playing && _clock == null && _state.frozen) {
+              setState(() => _state = _state.copyWith(frozenMs: 0));
+            }
+          });
+        }
         if (_real) {
           _synth.noteOn(event.note, event.velocity);
           _echo.play(event.note, target + _shift);
@@ -347,6 +357,8 @@ class _RushPageState extends State<RushPage> with TickerProviderStateMixin {
         Text(
           _phase == _Phase.countdown
               ? 'Get ready!'
+              : playing && _state.frozen
+                  ? 'Wait, then try'
               : playing && _clock == null
                   ? _zones
                       ? 'Press in the lit part: the clock starts when you hit it'

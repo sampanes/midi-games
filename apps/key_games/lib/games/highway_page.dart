@@ -1,8 +1,9 @@
 // Note Highway screen: a song's notes fall down lanes and are hit as they
 // reach the line, Guitar Hero style. A hit plays the song's own note, so the
 // tune comes out even when a small child plays it on five keys. A wrong key
-// plays itself and then the right note (that note counts as missed); a key
-// with nothing due just plays. Streaks raise a score multiplier.
+// plays itself and then the right note (that note counts as missed). Extra
+// presses break the streak and, after a small allowance, reduce the score
+// and star accuracy. Streaks raise a score multiplier.
 //
 // Notes are never made up: the song notes that are not the player's (too
 // fast, or off the level's keys) are played by the game.
@@ -227,6 +228,7 @@ class _HighwayPageState extends State<HighwayPage> with SingleTickerProviderStat
       setState(() => _held.remove(event.note));
       return;
     }
+    if (_held.contains(event.note)) return;
     setState(() {
       _held.add(event.note);
       _base = fitBase(_base, event.note);
@@ -237,6 +239,7 @@ class _HighwayPageState extends State<HighwayPage> with SingleTickerProviderStat
       _synth.noteOn(event.note, event.velocity);
       return;
     }
+    final extraBefore = _run.extraPresses;
     final step = _run.press(_answer(event.note), now);
     final index = step.index;
     switch (step.result) {
@@ -261,6 +264,7 @@ class _HighwayPageState extends State<HighwayPage> with SingleTickerProviderStat
         _show('Oops');
       case HighwayResult.stray:
         _synth.blip(event.note, velocity: 50, lengthMs: 150);
+        if (_run.extraPresses > extraBefore) _show('One key at a time');
     }
   }
 
@@ -490,6 +494,9 @@ class _HighwayPageState extends State<HighwayPage> with SingleTickerProviderStat
             ),
             Text('${_run.hits} of ${_run.total} notes',
                 style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+            if (_run.extraPresses > 0)
+              Text('${_run.extraPresses} extra keys',
+                  style: const TextStyle(fontSize: 18, color: Colors.white70)),
             Text('Score ${_run.score}   Best streak ${_run.bestStreak}',
                 style: const TextStyle(fontSize: 18, color: Colors.white70)),
             Text(_newBest ? 'New best!' : 'Best: $best',

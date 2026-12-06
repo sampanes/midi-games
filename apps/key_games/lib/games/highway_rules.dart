@@ -265,6 +265,9 @@ enum HighwayResult { perfect, good, wrong, stray }
 
 const perfectPoints = 100;
 const goodPoints = 50;
+// A couple of extra presses are forgiven; sweeping the keyboard is not.
+const highwayExtraGrace = 2;
+const highwayExtraPenalty = 25;
 
 // Streak bonus: x2 from 10 in a row, x3 from 20, x4 from 30.
 int multiplierFor(int streak) => min(4, 1 + streak ~/ 10);
@@ -282,6 +285,8 @@ class HighwayRun {
   int streak = 0;
   int bestStreak = 0;
   int hits = 0;
+  int extraPresses = 0;
+  int? _lastWrong;
 
   // Notes before this are all hit or missed.
   int _first = 0;
@@ -289,10 +294,10 @@ class HighwayRun {
   int get total => chart.notes.length;
   bool finishedAt(int nowMs) => nowMs > chart.endMs + windowMs + 1200;
 
-  // 0 to 3 stars by the share of notes hit.
+  // 0 to 3 stars by notes hit, with extra guesses reducing accuracy.
   int get stars {
     if (total == 0) return 0;
-    final share = hits / total;
+    final share = hits / (total + max(0, extraPresses - highwayExtraGrace));
     return share >= 0.9 ? 3 : share >= 0.75 ? 2 : share >= 0.5 ? 1 : 0;
   }
 
@@ -320,10 +325,27 @@ class HighwayRun {
   }
 
   // [index] is the note hit, or on a wrong key the note that was due (it
-  // counts as missed). A key with nothing due is a stray: no penalty.
+  // counts as missed). Extra guesses during the song affect score and stars.
   ({HighwayResult result, int? index}) press(int note, int nowMs) {
     final due = _due(nowMs).toList();
-    if (due.isEmpty) return (result: HighwayResult.stray, index: null);
+    final wrong = _lastWrong;
+    if (wrong != null &&
+        (chart.notes[wrong].timeMs - nowMs).abs() <= windowMs &&
+        chart.lanes[chart.notes[wrong].lane].matches(note) &&
+        !due.any((i) => chart.lanes[chart.notes[i].lane].matches(note))) {
+      _lastWrong = null; // One quick correction after a real miss is free.
+      return (result: HighwayResult.stray, index: null);
+    }
+    if (due.isEmpty) {
+      if (chart.notes.isNotEmpty &&
+          nowMs >= chart.notes.first.timeMs - windowMs &&
+          nowMs <= chart.notes.last.timeMs + windowMs) {
+        extraPresses++;
+        streak = 0;
+        if (extraPresses > highwayExtraGrace) score = max(0, score - highwayExtraPenalty);
+      }
+      return (result: HighwayResult.stray, index: null);
+    }
     int? best;
     for (final i in due) {
       if (!chart.lanes[chart.notes[i].lane].matches(note)) continue;
@@ -334,8 +356,10 @@ class HighwayRun {
       final i = due.first;
       marks[i] = NoteMark.missed;
       streak = 0;
+      _lastWrong = i;
       return (result: HighwayResult.wrong, index: i);
     }
+    _lastWrong = null;
     marks[best] = NoteMark.hit;
     hits++;
     streak++;

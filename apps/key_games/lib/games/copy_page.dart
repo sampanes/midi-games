@@ -93,6 +93,7 @@ class _CopyPageState extends State<CopyPage> with SingleTickerProviderStateMixin
   bool _celebrating = false;
   bool _canPick = false;
   bool _newBest = false;
+  bool _lastCueStarted = false;
   int _base = 48;
   final Set<int> _held = {};
 
@@ -149,6 +150,7 @@ class _CopyPageState extends State<CopyPage> with SingleTickerProviderStateMixin
     _cancelTimers();
     setState(() {
       _phase = _Phase.watching;
+      _lastCueStarted = false;
       _lit = null;
       _status = _rules.shown ? 'Watch and listen' : 'Listen';
     });
@@ -156,7 +158,10 @@ class _CopyPageState extends State<CopyPage> with SingleTickerProviderStateMixin
     final step = _rules.stepMs;
     for (var i = 0; i < pattern.length; i++) {
       _later(Duration(milliseconds: 300 + i * step), () {
-        setState(() => _lit = pattern[i]);
+        setState(() {
+          _lit = pattern[i];
+          _lastCueStarted = i == pattern.length - 1;
+        });
         _synth.blip(copyNote(_rules, pattern[i]), velocity: 90, lengthMs: step * 6 ~/ 10);
       });
       _later(Duration(milliseconds: 300 + i * step + step * 7 ~/ 10), () {
@@ -180,6 +185,7 @@ class _CopyPageState extends State<CopyPage> with SingleTickerProviderStateMixin
       _celebrating = false;
       _canPick = false;
       _newBest = false;
+      _lastCueStarted = false;
       _status = 'Watch and listen';
     });
     _later(const Duration(milliseconds: 600), _playPattern);
@@ -193,6 +199,9 @@ class _CopyPageState extends State<CopyPage> with SingleTickerProviderStateMixin
       setState(() => _held.remove(event.note));
       return;
     }
+    // Some MIDI devices can repeat a note-on before the key is released.
+    // One physical press must not count as multiple answers.
+    if (_held.contains(event.note)) return;
     final base = fitBase(_base, event.note);
     final answer = _zones
         ? zoneOf(event.note, pictureKeys(context, base), copyZoneCount)
@@ -216,6 +225,16 @@ class _CopyPageState extends State<CopyPage> with SingleTickerProviderStateMixin
   }
 
   void _answer(int answer) {
+    // Children often start copying as soon as they see the last light. Stop
+    // the remaining playback timers and accept that response immediately.
+    if (_phase == _Phase.watching && _lastCueStarted) {
+      _cancelTimers();
+      setState(() {
+        _phase = _Phase.turn;
+        _lastCueStarted = false;
+        _status = 'Your turn!';
+      });
+    }
     if (_phase != _Phase.turn) return;
     final step = pressCopy(_state, answer, _rules);
     if (step.result == CopyResult.ignored) return;

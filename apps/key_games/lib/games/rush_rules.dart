@@ -4,8 +4,7 @@
 //
 // Three ways to play:
 // - Easy: the low, middle or high part of the keyboard (see zones.dart): any
-//   key in the part counts, so mashing works. The hits play a song, whatever
-//   key was pressed.
+//   key in the part counts. The hits play a song, whatever key was pressed.
 // - Medium: the keys C, E and G, any octave counts. The hits play a song too.
 // - Real: the keys are the real notes of a song, in order, octave included,
 //   and each key sounds as itself. A wrong key freezes scoring for a moment
@@ -21,6 +20,7 @@ import 'color_keys_rules.dart';
 const rushTickMs = 100;
 const rushGameMs = 60000;
 const rushFreezeMs = 1600;
+const rushGuessFreezeMs = 400;
 
 // Rows on the board: the key to press now plus the ones after it.
 const rushRows = 4;
@@ -128,20 +128,21 @@ RushState rushTick(RushState state) => state.copyWith(
 
 // [exact] needs the very key (Real, or Easy's part number); otherwise any
 // octave counts (Medium).
-// [freeze] stops scoring for a moment after a wrong key.
+// A brief pause after a wrong key makes sweeping through guesses ineffective.
 ({RushState state, RushResult result}) pressRush(
   RushState state,
   int note,
   RushFeed feed, {
   bool exact = false,
-  bool freeze = false,
+  bool freeze = true,
+  int freezeMs = rushGuessFreezeMs,
 }) {
   if (state.over) return (state: state, result: RushResult.over);
   if (state.frozen) return (state: state, result: RushResult.frozen);
   final right = exact ? note == state.target : pitchClass(note) == pitchClass(state.target);
   if (!right) {
     return (
-      state: state.copyWith(misses: state.misses + 1, frozenMs: freeze ? rushFreezeMs : 0),
+      state: state.copyWith(misses: state.misses + 1, frozenMs: freeze ? freezeMs : 0),
       result: RushResult.miss,
     );
   }

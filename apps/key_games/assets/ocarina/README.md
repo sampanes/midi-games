@@ -35,6 +35,12 @@ sounding ocarina pitch.
 
 **Songs → Ocarina → Quick combos** has six original exercises from three to
 eight notes. Finish one to replay it or move to the next.
+Optional personal combos also appear under **Learn a song** in Games, using
+the same notes. A regular song with the same title keeps its existing lesson.
+These personal combos remain in the ocarina menu and do not enter other games.
+Lessons open with several fingering diagrams in order. **One note** switches
+to the larger diagram, and **All notes** returns to the overview. **Play
+slowly** highlights each note and follows longer songs as they scroll.
 
 The fingering diagrams use the common Asian-system alto C chart and support
 both common placements of the small holes. Check the maker's chart for

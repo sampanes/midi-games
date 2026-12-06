@@ -5,6 +5,7 @@ import 'package:key_games/games/difficulty.dart';
 import 'package:key_games/games/highway_page.dart';
 import 'package:key_games/games/highway_rules.dart';
 import 'package:key_games/games/rush_page.dart';
+import 'package:key_games/midi/midi_input.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/widgets/piano_strip.dart';
 
@@ -166,6 +167,88 @@ void main() {
     expect(multiplierFor(9), 1);
     expect(multiplierFor(10), 2);
     expect(multiplierFor(99), 4);
+  });
+
+  test('extra guesses reduce score and stars, even when the right lane is first', () {
+    const chart = Chart(
+      [Lane(0, exact: true), Lane(1, exact: true), Lane(2, exact: true)],
+      [ChartNote(0, 60, 0, 200), ChartNote(1, 64, 800, 200), ChartNote(2, 67, 1600, 200)],
+      [], true,
+    );
+    final run = HighwayRun(chart, 300);
+    expect(run.press(1, -1000).result, HighwayResult.stray); // countdown practice
+    for (final (i, at) in [0, 800, 1600].indexed) {
+      expect(run.press(i, at).result, HighwayResult.perfect);
+      for (var j = 0; j < 3; j++) {
+        expect(run.press((i + 1) % 3, at + 10 + j).result, HighwayResult.stray);
+      }
+    }
+    expect(run.hits, 3);
+    expect(run.extraPresses, 9);
+    expect(run.score, lessThan(3 * perfectPoints));
+    expect(run.stars, lessThan(3));
+    run.press(0, 3000); // after the chart: not part of the score
+    expect(run.extraPresses, 9);
+  });
+
+  test('one correction after a missed note is not an extra guess', () {
+    const chart = Chart([Lane(0, exact: true), Lane(1, exact: true)],
+        [ChartNote(0, 60, 0, 200), ChartNote(1, 64, 800, 200)]);
+    final run = HighwayRun(chart, 300);
+    expect(run.press(1, 0).result, HighwayResult.wrong);
+    expect(run.press(0, 100).result, HighwayResult.stray);
+    expect(run.extraPresses, 0);
+    expect(run.press(1, 800).result, HighwayResult.perfect);
+  });
+
+  test('a correction does not miss the next note when timing windows overlap', () {
+    const chart = Chart([Lane(60, exact: true), Lane(62, exact: true), Lane(64, exact: true)],
+        [ChartNote(0, 60, 0, 100), ChartNote(1, 62, 200, 100)]);
+    final run = HighwayRun(chart, 150);
+    expect(run.press(64, 0).result, HighwayResult.wrong);
+    expect(run.press(60, 100).result, HighwayResult.stray);
+    expect(run.extraPresses, 0);
+    expect(run.press(62, 200).result, HighwayResult.perfect);
+  });
+
+  test('fast deliberate notes still score independently', () {
+    const chart = Chart([Lane(60, exact: true), Lane(62, exact: true)],
+        [ChartNote(0, 60, 0, 100), ChartNote(1, 62, 100, 100)]);
+    final run = HighwayRun(chart, 110);
+    expect(run.press(60, 0).result, HighwayResult.perfect);
+    expect(run.press(62, 100).result, HighwayResult.perfect);
+    expect(run.stars, 3);
+    expect(run.extraPresses, 0);
+  });
+
+  testWidgets('easy highway reports extra guesses instead of awarding perfect stars', (tester) async {
+    usePhone(tester);
+    const song = Song('Four notes', [
+      SongNote(60, 0, 300), SongNote(62, 600, 300),
+      SongNote(64, 1200, 300), SongNote(65, 1800, 300),
+    ]);
+    final services = await pumpApp(tester, const HighwayPage(song: song));
+    await tester.pump(const Duration(milliseconds: 2000));
+    await tester.pump(const Duration(milliseconds: 1800));
+
+    Future<void> play(int note) async {
+      services.midi.feed(NoteEvent(note, 100, on: true));
+      services.midi.feed(NoteEvent(note, 0, on: false));
+      await tester.pump();
+    }
+
+    for (final note in [48, 48, 60, 72]) {
+      await play(note);
+      for (var i = 0; i < 3; i++) {
+        await play(note == 72 ? 48 : 72);
+      }
+      expect(find.text('One key at a time'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 800));
+    }
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('4 of 4 notes'), findsOneWidget);
+    expect(find.text('12 extra keys'), findsOneWidget);
+    expect(find.text('Nice try!'), findsOneWidget);
   });
 
   testWidgets('note highway counts down, hits on time, ends, and C plays again', (tester) async {

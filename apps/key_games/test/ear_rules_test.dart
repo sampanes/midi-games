@@ -54,6 +54,22 @@ void main() {
     expect(press.state.stars, 2);
   });
 
+  test('finding the answer after a wrong guess moves on without a star', () {
+    var press = pressEarNote(const EarState(level: earZoneLevel, target: 1), 0);
+    expect(press.effects, [EarEffect.miss]);
+    press = pressEarNote(press.state, 1);
+    expect(press.effects, [EarEffect.found, EarEffect.nextSoon]);
+    expect(press.state.stars, 0);
+  });
+
+  test('a chord of guesses cannot score even if the correct answer comes first', () {
+    const state = EarState(level: earZoneLevel, target: 1);
+    final press = pressEarAttempt(state, [1, 0], onlyChoices: true);
+    expect(press.effects, [EarEffect.miss]);
+    expect(press.state.stars, 0);
+    expect(press.state.locked, isFalse);
+  });
+
   test('a full row of stars moves up a level, the last level stays', () {
     final random = Random(2);
     final press = pressEarNote(

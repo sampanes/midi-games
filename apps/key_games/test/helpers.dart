@@ -106,11 +106,11 @@ void useTv(WidgetTester tester) {
 // Key Rush Easy waits for the first right key before its minute starts. Its
 // keys are the low, middle and high part of the keyboard, and the computer
 // keys all sit in the middle one, so this touches the keyboard picture once
-// in each part, low to high: one of them is the part asked for.
+// in each part, allowing the short pause after a wrong guess to finish.
 Future<void> startRushClock(WidgetTester tester) async {
   final strip = tester.getRect(find.byType(PianoStrip));
   for (final x in [1 / 6, 1 / 2, 5 / 6]) {
     await tester.tapAt(Offset(strip.left + strip.width * x, strip.bottom - 10));
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 500));
   }
 }

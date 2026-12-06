@@ -3,10 +3,11 @@ import 'package:flutter/material.dart';
 import 'ocarina.dart';
 
 class FingeringDiagram extends StatelessWidget {
-  const FingeringDiagram({super.key, required this.note, required this.layout});
+  const FingeringDiagram({super.key, required this.note, required this.layout, this.showLabels = true});
 
   final int note;
   final OcarinaHoles layout;
+  final bool showLabels;
 
   static const clay = Color(0xFFEFB889);
   static const ink = Color(0xFF3B2330);
@@ -38,7 +39,7 @@ class FingeringDiagram extends StatelessWidget {
           height: 178,
           child: CustomPaint(
             painter: _HolesPainter(covered, layout),
-            child: const Column(
+            child: showLabels ? const Column(
               children: [
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -47,7 +48,7 @@ class FingeringDiagram extends StatelessWidget {
                 Spacer(),
                 Text('THUMBS'),
               ],
-            ),
+            ) : null,
           ),
         ),
       ),

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/games/copy_page.dart';
 import 'package:key_games/games/copy_rules.dart';
 import 'package:key_games/games/difficulty.dart';
+import 'package:key_games/midi/midi_input.dart';
 
 import 'helpers.dart';
 
@@ -20,6 +21,19 @@ class _First implements Random {
 
   @override
   double nextDouble() => 0;
+
+  @override
+  bool nextBool() => false;
+}
+
+class _HighLow implements Random {
+  int _index = 0;
+
+  @override
+  int nextInt(int max) => (_index++ % 2 == 0 ? 2 : 0) % max;
+
+  @override
+  double nextDouble() => 0.5;
 
   @override
   bool nextBool() => false;
@@ -184,5 +198,108 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('easy accepts MIDI as soon as the last cue is shown', (tester) async {
+    usePhone(tester, landscape: true);
+    final services = await pumpApp(tester, CopyPage(random: _First()));
+
+    // The first low cue has just started. A child can respond immediately.
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 300));
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    expect(find.text('Yes!'), findsOneWidget);
+
+    // The two-note round also accepts a response during its final cue.
+    await tester.pump(const Duration(milliseconds: 1100));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 800));
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    expect(find.text('Your turn!'), findsOneWidget);
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    expect(find.text('Yes!'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+  });
+
+  testWidgets('a repeated MIDI note-on while held cannot answer twice', (tester) async {
+    usePhone(tester, landscape: true);
+    final services = await pumpApp(tester, CopyPage(random: _First()));
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 1100));
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(find.text('Your turn!'), findsOneWidget);
+
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    await tester.pump();
+    expect(find.text('Your turn!'), findsOneWidget);
+
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    expect(find.text('Yes!'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+  });
+
+  testWidgets('a key during an earlier cue does not start the answer', (tester) async {
+    usePhone(tester, landscape: true);
+    final services = await pumpApp(tester, CopyPage(random: _First()));
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 1100));
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1100));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // The first of two cues is showing, so this cannot answer the pattern.
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    expect(find.text('Watch and listen'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(find.text('Your turn!'), findsOneWidget);
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    expect(find.text('Your turn!'), findsOneWidget);
+    services.midi.feed(const NoteEvent(48, 100, on: true));
+    services.midi.feed(const NoteEvent(48, 0, on: false));
+    await tester.pump();
+    expect(find.text('Yes!'), findsOneWidget);
+  });
+
+  testWidgets('a child can finish six alternating high and low rounds on MIDI', (tester) async {
+    usePhone(tester, landscape: true);
+    final services = await pumpApp(tester, CopyPage(random: _HighLow()));
+    const pattern = [76, 48, 76, 48, 76, 48];
+
+    await tester.pump(const Duration(milliseconds: 1200));
+    for (var length = 1; length <= pattern.length; length++) {
+      if (length > 1) await tester.pump(const Duration(milliseconds: 1100));
+      await tester.pump(const Duration(milliseconds: 300));
+      for (var i = 1; i < length; i++) {
+        await tester.pump(const Duration(milliseconds: 800));
+      }
+      for (final note in pattern.take(length)) {
+        services.midi.feed(NoteEvent(note, 100, on: true));
+        services.midi.feed(NoteEvent(note, 0, on: false));
+        await tester.pump();
+      }
+      expect(find.text(length == 6 ? 'You did it!' : 'Yes!'), findsOneWidget,
+          reason: 'round $length');
+    }
+    expect(find.text('YAY!'), findsOneWidget);
   });
 }

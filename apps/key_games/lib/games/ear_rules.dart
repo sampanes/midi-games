@@ -76,6 +76,19 @@ class EarPress {
   final List<EarEffect> effects;
 }
 
+// Close-together answers are one attempt. Trying two different choices at
+// once is a miss, even if one happens to be the mystery note.
+EarPress pressEarAttempt(EarState state, Iterable<int> answers, {bool onlyChoices = false}) {
+  final values = answers.toList();
+  if (values.isEmpty || state.locked) return EarPress(state, const []);
+  final choices = {for (final answer in values) state.zoned ? answer : pitchClass(answer)};
+  if (choices.length > 1) {
+    final wrong = state.choices.firstWhere((choice) => choice != state.target);
+    return pressEarNote(state, wrong, onlyChoices: true);
+  }
+  return pressEarNote(state, values.first, onlyChoices: onlyChoices);
+}
+
 // [answer] is the key pressed, or on the zone level the half it is in.
 // With [onlyChoices], a key that is not one of the level's choices only
 // sounds: the one question is which of the choices it was.
@@ -95,9 +108,9 @@ EarPress pressEarNote(EarState state, int answer, {bool onlyChoices = false}) {
     }
     return EarPress(missed, const [EarEffect.miss]);
   }
-  // Found by ear earns a star; found after the reveal is still a happy
-  // moment, just without the star.
-  final earned = !state.revealed;
+  // The first answer earns a star. Finding it after a hint or a guess still
+  // moves on, but guessing every choice cannot fill the star row.
+  final earned = state.misses == 0;
   final stars = state.stars + (earned ? 1 : 0);
   final next = EarState(
     level: state.level,

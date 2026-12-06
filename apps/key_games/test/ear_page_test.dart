@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/games/ear_page.dart';
+import 'package:key_games/midi/midi_input.dart';
 
 import 'helpers.dart';
 
@@ -15,6 +16,31 @@ Future<void> _tapKey(WidgetTester tester, LogicalKeyboardKey key) async {
 }
 
 void main() {
+  testWidgets('ear notes does not reward pressing both answers together', (tester) async {
+    usePhone(tester);
+    final synth = RecordingSynth();
+    final services = await pumpApp(tester, EarPage(random: Random(4)), synth: synth);
+    await tester.pump(const Duration(milliseconds: 1500));
+    final target = Random(4).nextInt(2);
+    final right = target == 0 ? 48 : 72;
+    final wrong = target == 0 ? 72 : 48;
+    services.midi.feed(NoteEvent(right, 100, on: true));
+    services.midi.feed(NoteEvent(wrong, 100, on: true));
+    services.midi.feed(NoteEvent(right, 0, on: false));
+    services.midi.feed(NoteEvent(wrong, 0, on: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('?'), findsOneWidget);
+
+    // A careful retry still reveals the answer, but cannot earn a star for a guess.
+    services.midi.feed(NoteEvent(right, 100, on: true));
+    services.midi.feed(NoteEvent(right, 0, on: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('?'), findsNothing);
+    expect(synth.events.where((event) => event.startsWith('tune ')), isEmpty);
+  });
+
   testWidgets('ear screen hides the note until it is found', (tester) async {
     usePhone(tester);
     await pumpApp(tester, EarPage(random: Random(4)));

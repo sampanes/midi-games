@@ -9,6 +9,7 @@ import 'package:key_games/main.dart';
 import 'package:key_games/midi/midi_input.dart';
 import 'package:key_games/ocarina/ocarina.dart';
 import 'package:key_games/ocarina/fingering_diagram.dart';
+import 'package:key_games/ocarina/ocarina_menu.dart';
 import 'package:key_games/ocarina/ocarina_play_page.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/songs/song_list_page.dart';
@@ -74,12 +75,179 @@ class _ComboAssetBundle extends CachingAssetBundle {
   }
 }
 
+class _PersonalOcarinaBundle extends CachingAssetBundle {
+  _PersonalOcarinaBundle({this.invalidCombo = false, this.shortNote = false});
+
+  final bool invalidCombo;
+  final bool shortNote;
+
+  @override
+  Future<ByteData> load(String key) async {
+    const song = 'assets/songs/shared.json';
+    const combos = 'assets/ocarina/quick-combos.json';
+    if (key == 'AssetManifest.bin') {
+      return const StandardMessageCodec().encodeMessage({
+        song: [{'asset': song}],
+        combos: [{'asset': combos}],
+      })!;
+    }
+    final data = switch (key) {
+      song => '{"title":"Shared tune","group":"Games",'
+          '"notes":[[72,0,400],[74,500,400],[76,1000,400],[77,1500,400]]}',
+      combos => invalidCombo ? 'not json' : shortNote ? '[{"title":"Broken","notes":[[72,0]]}]' : '[{"title":"Short tune",'
+          '"notes":[[69,0,400],[72,500,400],[74,1000,500]],"endMs":1800},'
+          '{"title":"Shared tune","notes":[[72,0,400],[74,500,400]]}]',
+      _ => null,
+    };
+    if (data == null) return rootBundle.load(key);
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(data)));
+  }
+}
+
 void main() {
+  for (final screen in ['phone', 'tv']) {
+    testWidgets('a 17-note lesson fits on the $screen overview', (tester) async {
+      if (screen == 'phone') {
+        usePhone(tester);
+      } else {
+        useTv(tester);
+      }
+      final song = Song('Practice', [
+        for (var i = 0; i < 17; i++) SongNote(69 + i % 8, i * 200, 180),
+      ]);
+      await pumpApp(tester, OcarinaPlayPage(song: song));
+      final grid = tester.widget<GridView>(find.byKey(const ValueKey('ocarina-song-overview')));
+      expect(grid.controller!.position.maxScrollExtent, 0);
+      expect(find.byType(FingeringDiagram), findsNWidgets(17));
+      expect(find.byKey(const ValueKey('ocarina-note-16')), findsOneWidget);
+      await tester.tap(find.text('One note'));
+      await tester.pump();
+      expect(find.text('Note 1 of 17'), findsOneWidget);
+      await tester.tap(find.text('All notes'));
+      await tester.pump();
+      expect(find.byType(FingeringDiagram), findsNWidgets(17));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('long lessons scroll to follow slow playback', (tester) async {
+    usePhone(tester);
+    final song = Song('Long practice', [
+      for (var i = 0; i < 40; i++) SongNote(72 + i % 3, i * 100, 80),
+    ]);
+    await pumpApp(tester, OcarinaPlayPage(song: song), synth: _RecordingSynth());
+    final grid = tester.widget<GridView>(find.byKey(const ValueKey('ocarina-song-overview')));
+    expect(grid.controller!.position.maxScrollExtent, greaterThan(0));
+    await tester.tap(find.text('Play slowly'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    for (var i = 0; i < 25; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(grid.controller!.offset, greaterThan(0));
+    expect(find.byKey(const ValueKey('ocarina-note-25')), findsOneWidget);
+    await tester.tap(find.text('Pause'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   test('combo assets do not enter the song library, even with shared titles', () async {
     final songs = await loadSongs(_ComboAssetBundle());
     expect(songs, hasLength(1));
     expect(songs.single.title, 'Shared name');
     expect(songs.single.notes.single.note, 60);
+  });
+
+  testWidgets('personal ocarina tunes are learnable without entering other games', (tester) async {
+    usePhone(tester);
+    final services = await testServices();
+    final bundle = _PersonalOcarinaBundle();
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: bundle,
+      child: KeyGamesApp(services: services, home: const OcarinaSongsPage()),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final lessons = tester.widget<SongListPage>(find.byType(SongListPage)).songs!;
+    expect(lessons.map((song) => song.title), ['Shared tune', 'Short tune']);
+    expect(lessons.first.notes, hasLength(4)); // Keep the full library song.
+    expect(lessons.last.group, 'Games');
+    expect(lessons.last.notes.map((note) => note.note), [69, 72, 74]);
+    expect(lessons.last.endMs, 1800);
+    final library = await tester.runAsync(() => services.songLibrary.songs(bundle));
+    expect(library!.map((song) => song.title), ['Shared tune']);
+
+    await tester.tap(find.text('Short tune'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.tap(find.text('One note'));
+    await tester.pump();
+    expect(find.text('Note 1 of 3'), findsOneWidget);
+    expect(find.text('A4'), findsOneWidget);
+    expect(services.settings.lastGame.value?.song, 'Short tune');
+  });
+
+  testWidgets('a damaged personal combo file does not hide regular lessons', (tester) async {
+    final services = await testServices();
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: _PersonalOcarinaBundle(invalidCombo: true),
+      child: KeyGamesApp(services: services, home: const OcarinaSongsPage()),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Shared tune'), findsOneWidget);
+    expect(find.text('Could not load the song library.'), findsNothing);
+  });
+
+  testWidgets('a personal ocarina tune can be reopened by title', (tester) async {
+    final services = await testServices();
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: _PersonalOcarinaBundle(),
+      child: KeyGamesApp(services: services,
+          home: const OcarinaSongsPage(autoOpen: 'Short tune')),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.tap(find.text('One note'));
+    await tester.pump();
+    expect(find.text('Note 1 of 3'), findsOneWidget);
+    expect(services.settings.lastGame.value?.song, 'Short tune');
+  });
+
+  testWidgets('an incomplete personal note does not hide regular lessons', (tester) async {
+    final services = await testServices();
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: _PersonalOcarinaBundle(shortNote: true),
+      child: KeyGamesApp(services: services, home: const OcarinaSongsPage()),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Shared tune'), findsOneWidget);
+    expect(find.text('Could not load the song library.'), findsNothing);
+  });
+
+  testWidgets('locally supplied ocarina tunes appear in lessons when present', (tester) async {
+    const path = 'assets/ocarina/quick-combos.json';
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    if (!manifest.listAssets().contains(path)) return;
+    final rows = jsonDecode(await rootBundle.loadString(path)) as List<dynamic>;
+    final services = await pumpApp(tester, const OcarinaSongsPage());
+    await tester.pump(const Duration(milliseconds: 100));
+    final lessons = tester.widget<SongListPage>(find.byType(SongListPage)).songs!;
+    final library = await tester.runAsync(() => services.songLibrary.songs(rootBundle));
+    for (final raw in rows) {
+      final row = raw as Map<String, dynamic>;
+      final title = row['title'] as String;
+      final matching = lessons.where((song) => song.matchesTitle(title)).toList();
+      expect(matching, hasLength(1), reason: title);
+      if (!library!.any((song) => song.matchesTitle(title))) {
+        final actual = matching.single.notes.map((note) => [note.note, note.startMs, note.lengthMs]);
+        expect(actual, row['notes'], reason: title);
+      }
+    }
   });
 
   test('each keyboard register maps just 21 keys without octave wrapping', () {
@@ -182,6 +350,7 @@ void main() {
       await open('Ocarina');
       await open('Saved tunes');
       await open('Twinkle Twinkle Little Star');
+      await open('One note');
       expect(find.text('Note 1 of 3'), findsOneWidget);
       expect(find.text('C5'), findsOneWidget);
       expect(find.text('Press C4 · Sounds C5'), findsOneWidget);
@@ -219,6 +388,8 @@ void main() {
     ]);
     final synth = _RecordingSynth();
     await pumpApp(tester, const OcarinaPlayPage(song: song), synth: synth);
+    await tester.tap(find.text('One note'));
+    await tester.pump();
     await tester.tap(find.text('Play slowly'));
     await tester.pump();
     expect(find.text('Get ready…'), findsOneWidget);
@@ -272,6 +443,8 @@ void main() {
         SongNote(74, 500, 350),
       ]);
       await pumpApp(tester, const OcarinaPlayPage(song: song));
+      await tester.tap(find.text('One note'));
+      await tester.pump();
       final previous = find.text('Previous');
       final next = find.text('Next note');
       final previousPosition = tester.getCenter(previous);
@@ -303,7 +476,13 @@ void main() {
   ) async {
     usePhone(tester);
     final synth = _RecordingSynth();
-    final services = await pumpApp(tester, null, synth: synth);
+    final services = await testServices(synth: synth);
+    final bundle = _PersonalOcarinaBundle();
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: bundle,
+      child: KeyGamesApp(services: services),
+    ));
+    await tester.pump();
     Future<void> open(String label) async {
       await tester.ensureVisible(find.text(label));
       await tester.tap(find.text(label));
@@ -314,6 +493,11 @@ void main() {
     await open('Songs');
     await open('Ocarina');
     await open('Quick combos');
+    for (var i = 0; i < 5 && find.byType(SongListPage).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Could not load the combos.'), findsNothing);
+    expect(find.byType(SongListPage), findsOneWidget);
     final combos = tester.widget<SongListPage>(find.byType(SongListPage)).songs!;
     final exercises = combos.where((combo) => [
       'First steps', 'Little steps', 'Up and back',
@@ -325,7 +509,7 @@ void main() {
       {74, 77, 81, 83, 86},
     );
     final library = await tester.runAsync(
-      () => services.songLibrary.songs(rootBundle),
+      () => services.songLibrary.songs(bundle),
     );
     expect(
       library!.any((song) => exercises.any((combo) => song.matchesTitle(combo.title))),
@@ -341,6 +525,7 @@ void main() {
       await tester.pump();
     }
     await open('First steps');
+    await open('One note');
     expect(find.text('Press D4 · Sounds D5'), findsOneWidget);
     await tester.tap(find.text('Play slowly'));
     await tester.pump();
@@ -376,6 +561,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
     expect(find.text('Little steps'), findsOneWidget);
+    await open('One note');
     expect(find.text('Note 1 of 4'), findsOneWidget);
     expect(services.settings.lastGame.value, isNull);
     expect(tester.takeException(), isNull);
