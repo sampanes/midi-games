@@ -102,6 +102,75 @@ class _HolesPainter extends CustomPainter {
           ? const Offset(104, 44)
           : const Offset(207, 44),
     };
+
+    // Keep the hole symbols on top so their open/covered state stays legible
+    // through the translucent fingers. The same fingers move for every note.
+    final fingerPaint = Paint()
+      ..color = const Color(0x7069E4D0)
+      ..strokeWidth = 17
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+    final fingerOutline = Paint()
+      ..color = const Color(0x402DBEAB)
+      ..strokeWidth = 19
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+
+    void finger(Path path) {
+      canvas.drawPath(path, fingerOutline);
+      canvas.drawPath(path, fingerPaint);
+    }
+
+    for (final hole in [
+      Hole.leftPinky,
+      Hole.leftRing,
+      Hole.leftMiddle,
+      Hole.leftIndex,
+      Hole.rightIndex,
+      Hole.rightMiddle,
+      Hole.rightRing,
+      Hole.rightPinky,
+    ]) {
+      final center = holes[hole]!;
+      final left = center.dx < 172;
+      final smallHole = switch (hole) {
+        Hole.leftMiddle when layout == OcarinaHoles.split => Hole.secondSmall,
+        Hole.rightIndex when layout == OcarinaHoles.right => Hole.secondSmall,
+        Hole.rightMiddle => Hole.firstSmall,
+        _ => null,
+      };
+      final coversSmall = smallHole != null && covered.contains(smallHole);
+      final down = covered.contains(hole);
+      final tipY = coversSmall && !left
+          ? holes[smallHole]!.dy
+          : center.dy + (down ? 0 : (left ? -23 : 23));
+      final path = Path();
+      if (left) {
+        path
+          ..moveTo(center.dx, 31)
+          ..lineTo(center.dx, tipY);
+      } else {
+        path
+          ..moveTo(center.dx, 110)
+          ..lineTo(center.dx, tipY);
+      }
+      finger(path);
+    }
+
+    for (final hole in [Hole.leftThumb, Hole.rightThumb]) {
+      final center = holes[hole]!;
+      final left = hole == Hole.leftThumb;
+      final direction = left ? -1.0 : 1.0;
+      final tipX = center.dx + (covered.contains(hole) ? 0 : direction * 21);
+      finger(
+        Path()
+          ..moveTo(center.dx + direction * 30, center.dy)
+          ..lineTo(tipX, center.dy),
+      );
+    }
+
     for (final entry in holes.entries) {
       final small =
           entry.key == Hole.firstSmall || entry.key == Hole.secondSmall;
