@@ -28,6 +28,14 @@ Sampler to map the recordings across the 21 pitches. [FreePats source and licens
 
 ## Fingering
 
+Lessons use the checked beginner melody when it fits. The app transposes the
+whole phrase together, keeping its intervals and rhythm. With a connected
+keyboard in Centered mode, the lesson shows both the key to press and the
+sounding ocarina pitch.
+
+**Songs → Ocarina → Quick combos** has six original exercises from three to
+eight notes. Finish one to replay it or move to the next.
+
 The fingering diagrams use the common Asian-system alto C chart and support
 both common placements of the small holes. Check the maker's chart for
 accidental fingerings on your instrument.

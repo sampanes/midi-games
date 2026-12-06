@@ -1,4 +1,4 @@
-"""Inspect a MIDI passage or build an importable pack from one reviewed recipe."""
+"""Inspect a MIDI passage or build an importable pack from reviewed recipes."""
 
 import argparse
 from collections import defaultdict
@@ -124,14 +124,21 @@ def sha(data):
 
 
 def make_stage(name, midi_dir, recipes_file, assets, destination):
-    if Path(name).name != name or name in ('', '.', '..'):
-        raise ValueError('Choose one song by filename or stem')
     recipes = read_json(recipes_file)
+    key = recipe_key(name, recipes)
+    return stage_song(key, midi_dir, recipes[key], assets, destination)
+
+
+def recipe_key(name, recipes):
+    if Path(name).name != name or name in ('', '.', '..'):
+        raise ValueError(f'Choose one song by filename or stem: {name}')
     matches = [key for key in recipes if key == name or Path(key).stem == name]
     if len(matches) != 1:
         raise ValueError(f'Choose one recipe for {name}')
-    key = matches[0]
-    recipe = recipes[key]
+    return matches[0]
+
+
+def stage_song(key, midi_dir, recipe, assets, destination):
     reference = recipe.get('source', key)
     source = midi_dir / reference if reference is not None else None
     digest = sha(source.read_bytes()) if source is not None else None
@@ -175,6 +182,29 @@ def make_stage(name, midi_dir, recipes_file, assets, destination):
     return destination / pack_name, receipt
 
 
+def make_batch(names, midi_dir, recipes_file, assets, destination):
+    recipes = read_json(recipes_file)
+    keys = [recipe_key(name, recipes) for name in names]
+    folders = [packs.song_id(Path(key).stem) for key in keys]
+    if len(set(folders)) != len(folders):
+        raise ValueError('Choose each song once')
+    destination.mkdir(parents=True, exist_ok=False)
+    entries = []
+    for key, folder in zip(keys, folders):
+        try:
+            path, _ = stage_song(key, midi_dir, recipes[key], assets, destination / folder)
+        except (OSError, ValueError, IndexError, KeyError, TypeError, OverflowError) as error:
+            raise ValueError(f'{key}: {error}') from error
+        entries.extend(read_json(path)['songs'])
+    pack = packs.build_pack(entries)
+    output = destination / 'batch.keygames.json'
+    temporary = destination / 'batch.tmp'
+    with temporary.open('xb') as handle:
+        handle.write(json_bytes(pack))
+    temporary.replace(output)
+    return output
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -186,10 +216,13 @@ def main():
     inspect.add_argument('--midi-dir', type=Path, default=MIDI_DIR)
     stage = commands.add_parser('stage', help='Run the checks and create a one-song pack')
     stage.add_argument('song', help='Recipe filename or stem')
-    stage.add_argument('--midi-dir', type=Path, default=MIDI_DIR)
-    stage.add_argument('--recipes', type=Path)
-    stage.add_argument('--assets', type=Path, default=ASSETS)
-    stage.add_argument('--output', type=Path)
+    batch = commands.add_parser('stage-batch', help='Check multiple recipes and create one pack')
+    batch.add_argument('songs', nargs='+', help='Recipe filenames or stems')
+    for command in (stage, batch):
+        command.add_argument('--midi-dir', type=Path, default=MIDI_DIR)
+        command.add_argument('--recipes', type=Path)
+        command.add_argument('--assets', type=Path, default=ASSETS)
+        command.add_argument('--output', type=Path)
     args = parser.parse_args()
     try:
         if args.command == 'inspect':
@@ -197,14 +230,19 @@ def main():
             print(midi_report(path, args.part, args.from_beat, args.to_beat))
             return
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+        recipes_file = args.recipes or args.midi_dir / 'practice-picks.json'
+        if args.command == 'stage-batch':
+            output = args.output or args.midi_dir / 'review' / f'batch-{stamp}'
+            path = make_batch(args.songs, args.midi_dir, recipes_file, args.assets, output)
+            print(f'{path} ({len(args.songs)} songs)')
+            return
         name = packs.song_id(Path(args.song).stem)
         output = args.output or args.midi_dir / 'review' / f'{name}-{stamp}'
-        path, receipt = make_stage(args.song, args.midi_dir, args.recipes or args.midi_dir / 'practice-picks.json',
-                                   args.assets, output)
+        path, receipt = make_stage(args.song, args.midi_dir, recipes_file, args.assets, output)
         counts = ', '.join(f'{count} {part}' for part, count in receipt['counts'].items() if count)
         print(f'{path} ({counts}; checked parts: {len(receipt["checks"])})')
     except (OSError, ValueError, IndexError, KeyError, TypeError, OverflowError) as error:
-        parser.exit(1, f'{args.song}: {error}\n')
+        parser.exit(1, f'{getattr(args, "song", args.command)}: {error}\n')
 
 
 if __name__ == '__main__':

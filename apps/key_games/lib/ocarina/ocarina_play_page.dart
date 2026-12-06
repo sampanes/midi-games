@@ -8,6 +8,7 @@ import '../app/theme.dart';
 import '../audio/ocarina_voice.dart';
 import '../midi/midi_input.dart';
 import '../songs/song.dart';
+import '../songs/song_queue.dart';
 import '../widgets/game_page.dart';
 import '../widgets/piano_strip.dart';
 import 'fingering_diagram.dart';
@@ -16,10 +17,11 @@ import 'ocarina.dart';
 typedef _Key = ({int note, int? channel});
 
 class OcarinaPlayPage extends StatefulWidget {
-  const OcarinaPlayPage({super.key, this.song});
+  const OcarinaPlayPage({super.key, this.song, this.combo = false});
 
-  // The melody already fitted to the alto C range by fitOcarinaSong.
+  // The melody in sounding alto C pitches.
   final Song? song;
+  final bool combo;
 
   @override
   State<OcarinaPlayPage> createState() => _OcarinaPlayPageState();
@@ -136,7 +138,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
     }
     setState(() {
       _silence();
-      if (_done) _index = 0;
+      if (widget.combo || _done) _index = 0;
       _auto = true;
       _gettingReady = true;
     });
@@ -149,12 +151,16 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
     // Leave the phrase's rests in place and play at two-thirds tempo.
     final gap = next < _notes.length
         ? _notes[next].startMs - current.startMs
-        : current.lengthMs;
+        : max(current.lengthMs, (widget.song?.endMs ?? 0) - current.startMs);
     final stepMs = max(70, (gap * 1.5).round());
     final heldMs = min(stepMs - 18, max(50, (current.lengthMs * 1.5).round()));
     setState(() => _gettingReady = false);
     _reference(current.note, heldMs);
     _stepTimer = Timer(Duration(milliseconds: stepMs), () {
+      if (widget.combo && next == _notes.length) {
+        _move(0);
+        return;
+      }
       setState(() => _index = next);
       if (_done) {
         _stop();
@@ -166,36 +172,58 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
 
   Widget _controls(double scale) {
     final textStyle = TextStyle(fontSize: 14 * scale);
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      runSpacing: 6,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        if (_lesson && !_done)
-          OutlinedButton.icon(
-            onPressed: _index == 0 ? null : () => _move(_index - 1),
-            icon: const Icon(Icons.navigate_before),
-            label: Text('Previous', style: textStyle),
+        if (_lesson) ...[
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  onPressed: _index == 0 ? null : () => _move(_index - 1),
+                  icon: const Icon(Icons.navigate_before),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Previous', style: textStyle),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _move(_done ? 0 : _index + 1),
+                  icon: Icon(_done ? Icons.replay_rounded : Icons.navigate_next),
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(_done ? 'Start again' : 'Next note', style: textStyle),
+                  ),
+                ),
+              ),
+            ],
           ),
-        if (!_done)
-          OutlinedButton.icon(
-            onPressed: _auto ? null : _hear,
-            icon: const Icon(Icons.volume_up_rounded),
-            label: Text('Hear note', style: textStyle),
-          ),
-        if (_lesson)
-          OutlinedButton.icon(
-            onPressed: _togglePreview,
-            icon: Icon(_auto ? Icons.pause_rounded : Icons.play_arrow_rounded),
-            label: Text(_auto ? 'Pause' : 'Play slowly', style: textStyle),
-          ),
-        if (_lesson)
-          FilledButton.icon(
-            onPressed: () => _move(_done ? 0 : _index + 1),
-            icon: Icon(_done ? Icons.replay_rounded : Icons.navigate_next),
-            label: Text(_done ? 'Start again' : 'Next note', style: textStyle),
-          ),
+          const SizedBox(height: 8),
+        ],
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (!_done)
+              OutlinedButton.icon(
+                onPressed: _auto ? null : _hear,
+                icon: const Icon(Icons.volume_up_rounded),
+                label: Text('Hear note', style: textStyle),
+              ),
+            if (_lesson)
+              OutlinedButton.icon(
+                onPressed: _togglePreview,
+                icon: Icon(_auto ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                label: Text(_auto ? 'Pause' : 'Play slowly', style: textStyle),
+              ),
+            if (widget.combo && _done) NextSongButton(scale: scale),
+          ],
+        ),
       ],
     );
   }
@@ -206,9 +234,20 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
     final displayed = _target ?? _lastNote;
     final settings = _services.settings;
     final keyboard = settings.ocarinaKeyboard.value;
+    final target = _target;
+    final next = widget.combo && _done ? SongQueue.of(context) : null;
+    final complete = widget.combo ? 'Combo complete!' : 'Song complete!';
+    final keyboardHint = switch ((AppServices.hasKeyboard(context), target)) {
+      (false, _) => 'Tap the keys · A4–F6',
+      (true, final int note) when keyboard.shift != 0 =>
+        'Press ${ocarinaNoteName(note - keyboard.shift)} · Sounds ${ocarinaNoteName(note)}',
+      _ => 'Keyboard ${keyboard.range} · Sounds A4–F6',
+    };
     return GamePage(
       title: widget.song?.title ?? 'Play ocarina',
       compactHeader: true,
+      picks: {if (next != null) nextSongPc: () => next.openNext(context)},
+      navigationLabels: {if (next != null) nextSongPc: 'Next combo'},
       onNote: _onMidi,
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -219,7 +258,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                _done ? 'Song complete!' : ocarinaNoteName(displayed),
+                _done ? complete : ocarinaNoteName(displayed),
                 style: TextStyle(
                   fontSize: (_done ? 32 : 40) * scale,
                   color: FingeringDiagram.clay,
@@ -258,7 +297,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
                 const SizedBox(height: 8),
                 LinearProgressIndicator(
                   value: _index / _notes.length,
-                  semanticsLabel: 'Song progress',
+                  semanticsLabel: widget.combo ? 'Combo progress' : 'Song progress',
                   backgroundColor: AppColors.plain,
                   color: FingeringDiagram.clay,
                 ),
@@ -301,9 +340,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
           child: Text(
-            AppServices.hasKeyboard(context)
-                ? 'Keyboard ${keyboard.range}  ·  Sounds A4–F6'
-                : 'Tap the keys  ·  A4–F6',
+            keyboardHint,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13 * scale, color: Colors.white70),
           ),
@@ -334,7 +371,6 @@ class _HoleLegend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const color = FingeringDiagram.clay;
     return Wrap(
       alignment: WrapAlignment.center,
       spacing: 16 * scale,
@@ -344,12 +380,25 @@ class _HoleLegend extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 10 * scale,
-                height: 10 * scale,
+                width: 20 * scale,
+                height: 20 * scale,
                 decoration: BoxDecoration(
-                  color: filled ? color : null,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: color, width: 1.5 * scale),
+                  color: FingeringDiagram.clay,
+                  borderRadius: BorderRadius.circular(5 * scale),
+                ),
+                alignment: Alignment.center,
+                child: Container(
+                  key: ValueKey('hole-legend-${label.toLowerCase()}'),
+                  width: 12 * scale,
+                  height: 12 * scale,
+                  decoration: BoxDecoration(
+                    color: filled ? FingeringDiagram.ink : null,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: FingeringDiagram.ink,
+                      width: 1.5 * scale,
+                    ),
+                  ),
                 ),
               ),
               SizedBox(width: 5 * scale),

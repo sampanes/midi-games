@@ -71,6 +71,32 @@ class ScoreReviewTest(unittest.TestCase):
             self.assertEqual(entry['song'], original)
             self.assertEqual(entry['guide']['notes'], [[63, 0, 500]])
 
+    def test_batch_keeps_order_and_requires_every_song_to_pass(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            recipes = folder / 'practice-picks.json'
+            recipe = {'source': None, 'from_beat': 0, 'to_beat': 1, 'tempo_bpm': 120,
+                      'description': 'Checked from the score.',
+                      'right': {'written_notes': [[60, 0, 1]]},
+                      'checks': {'right': {'count': 1}}}
+            songs = {'piece.one.mid': {**recipe, 'title': 'First movement'},
+                     'piece.two.mid': {**recipe, 'title': 'Second movement'}}
+            recipes.write_text(json.dumps(songs), encoding='utf-8')
+            args = (folder, recipes, folder / 'assets')
+            path = review.make_batch(['piece.two', 'piece.one'], *args, folder / 'pass')
+            entries = json.loads(path.read_text(encoding='utf-8'))['songs']
+            self.assertEqual([entry['id'] for entry in entries], ['piece-two', 'piece-one'])
+            for name in ('piece-two', 'piece-one'):
+                self.assertTrue((folder / 'pass' / name / 'review.json').is_file())
+            with self.assertRaisesRegex(ValueError, 'Choose each song once'):
+                review.make_batch(['piece.one.mid', 'piece.one'], *args, folder / 'duplicate')
+
+            songs['piece.two.mid']['checks'] = {'right': {'count': 2}}
+            recipes.write_text(json.dumps(songs), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, r'piece\.two\.mid:.*count'):
+                review.make_batch(['piece.one', 'piece.two'], *args, folder / 'fail')
+            self.assertFalse((folder / 'fail' / 'batch.keygames.json').exists())
+
     def test_written_beginner_can_simplify_and_shift_a_phrase(self):
         recipe = {'source': None, 'from_beat': 0, 'to_beat': 2, 'tempo_bpm': 120,
                   'description': 'Melody across two registers.',

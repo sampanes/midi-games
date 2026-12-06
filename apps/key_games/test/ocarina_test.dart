@@ -8,8 +8,10 @@ import 'package:key_games/audio/synth.dart';
 import 'package:key_games/main.dart';
 import 'package:key_games/midi/midi_input.dart';
 import 'package:key_games/ocarina/ocarina.dart';
+import 'package:key_games/ocarina/fingering_diagram.dart';
 import 'package:key_games/ocarina/ocarina_play_page.dart';
 import 'package:key_games/songs/song.dart';
+import 'package:key_games/songs/song_list_page.dart';
 
 import 'helpers.dart';
 
@@ -53,7 +55,33 @@ class _PracticeBundle extends CachingAssetBundle {
   }
 }
 
+class _ComboAssetBundle extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) async {
+    const song = 'assets/songs/shared-name.json';
+    const combos = 'assets/ocarina/quick-combos.json';
+    if (key == 'AssetManifest.bin') {
+      return const StandardMessageCodec().encodeMessage({
+        song: [{'asset': song}],
+        combos: [{'asset': combos}],
+      })!;
+    }
+    final data = key == song
+        ? '{"title":"Shared name","notes":[[60,0,400]]}'
+        : '[{"title":"Shared name","notes":[[74,0,400]]},'
+          '{"title":"Combo only","notes":[[77,0,400]]}]';
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(data)));
+  }
+}
+
 void main() {
+  test('combo assets do not enter the song library, even with shared titles', () async {
+    final songs = await loadSongs(_ComboAssetBundle());
+    expect(songs, hasLength(1));
+    expect(songs.single.title, 'Shared name');
+    expect(songs.single.notes.single.note, 60);
+  });
+
   test('each keyboard register maps just 21 keys without octave wrapping', () {
     for (final keyboard in OcarinaKeyboard.values) {
       final sounded = [
@@ -74,6 +102,18 @@ void main() {
     expect(fingering(84), {Hole.leftPinky, Hole.leftThumb, Hole.rightThumb});
     expect(fingering(86), {Hole.leftPinky, Hole.rightThumb});
     expect(fingering(89), isEmpty);
+  });
+
+  testWidgets('the hole legend matches the diagram colors', (tester) async {
+    await pumpApp(tester, const OcarinaPlayPage());
+    BoxDecoration decoration(String name) =>
+        tester.widget<Container>(find.byKey(ValueKey('hole-legend-$name')))
+            .decoration! as BoxDecoration;
+    final cover = decoration('cover');
+    final open = decoration('open');
+    expect(cover.color, FingeringDiagram.ink);
+    expect(open.color, isNull);
+    expect((open.border! as Border).top.color, FingeringDiagram.ink);
   });
 
   test(
@@ -98,12 +138,34 @@ void main() {
     },
   );
 
+  test('ocarina takes the checked melody before the game chart', () {
+    const game = [SongNote(60, 0, 450), SongNote(66, 500, 450)];
+    const melody = [SongNote(64, 250, 270), SongNote(67, 750, 270)];
+    const chord = [SongNote(64, 250, 270), SongNote(67, 250, 270)];
+    final easy = fitOcarinaSong(const Song(
+      'A lesson', game, guideBeginner: melody, guideNotes: chord,
+      practiceGuide: true,
+    ))!;
+    expect(easy.notes.map((note) => note.startMs), [250, 750]);
+    expect(easy.notes.last.note - easy.notes.first.note, 3);
+    final written = fitOcarinaSong(const Song(
+      'A lesson', game, guideNotes: melody, practiceGuide: true,
+    ))!;
+    expect(written.notes.map((note) => note.startMs), [250, 750]);
+    final fallback = fitOcarinaSong(const Song(
+      'A lesson', game, guideNotes: chord, practiceGuide: true,
+    ))!;
+    expect(fallback.notes.map((note) => note.startMs), [0, 500]);
+    expect(fitOcarinaSong(const Song('Only a chord', chord)), isNull);
+  });
+
   testWidgets(
     'learn from the saved song list and keep extra MIDI keys silent',
     (tester) async {
       final synth = _RecordingSynth();
       final services = await testServices(synth: synth);
       await services.settings.setKnownSongs(['Twinkle Twinkle Little Star']);
+      services.midi.connected.value = const ['Test keyboard'];
       await tester.pumpWidget(
         DefaultAssetBundle(
           bundle: _PracticeBundle(),
@@ -122,6 +184,7 @@ void main() {
       await open('Twinkle Twinkle Little Star');
       expect(find.text('Note 1 of 3'), findsOneWidget);
       expect(find.text('C5'), findsOneWidget);
+      expect(find.text('Press C4 · Sounds C5'), findsOneWidget);
 
       services.midi.feed(const NoteEvent(48, 100, on: true));
       services.midi.feed(const NoteEvent(78, 100, on: true));
@@ -169,6 +232,152 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(synth.ocarina.sounding, isNull);
     expect(find.text('Note 2 of 2'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('quick combo preview keeps the rest after the last note', (
+    tester,
+  ) async {
+    final song = Song.fromJson({
+      'title': 'Ending rest',
+      'notes': [[72, 0, 1000]],
+      'endMs': 2000,
+    });
+    final synth = _RecordingSynth();
+    await pumpApp(
+      tester,
+      OcarinaPlayPage(song: song, combo: true),
+      synth: synth,
+    );
+    await tester.tap(find.text('Play slowly'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(synth.ocarina.sounding, 72);
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(synth.ocarina.sounding, isNull);
+    expect(find.text('Pause'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1490));
+    expect(find.text('Pause'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(find.text('Play slowly'), findsOneWidget);
+  });
+
+  for (final landscape in [false, true]) {
+    testWidgets('note navigation stays together in ${landscape ? 'landscape' : 'portrait'}', (
+      tester,
+    ) async {
+      usePhone(tester, landscape: landscape);
+      const song = Song('Two notes', [
+        SongNote(72, 0, 400),
+        SongNote(74, 500, 350),
+      ]);
+      await pumpApp(tester, const OcarinaPlayPage(song: song));
+      final previous = find.text('Previous');
+      final next = find.text('Next note');
+      final previousPosition = tester.getCenter(previous);
+      final nextPosition = tester.getCenter(next);
+      expect(previousPosition.dy, nextPosition.dy);
+      expect(previousPosition.dx, lessThan(nextPosition.dx));
+      expect(tester.getCenter(find.text('Hear note')).dy, greaterThan(nextPosition.dy));
+
+      await tester.tap(next);
+      await tester.pump();
+      expect(find.text('Note 2 of 2'), findsOneWidget);
+      await tester.tap(previous);
+      await tester.pump();
+      expect(find.text('Note 1 of 2'), findsOneWidget);
+      await tester.tap(next);
+      await tester.pump();
+      await tester.tap(next);
+      await tester.pump();
+      expect(find.text('Song complete!'), findsOneWidget);
+      await tester.tap(previous);
+      await tester.pump();
+      expect(find.text('Note 2 of 2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('quick combos stay in Ocarina and advance from the MIDI keys', (
+    tester,
+  ) async {
+    usePhone(tester);
+    final synth = _RecordingSynth();
+    final services = await pumpApp(tester, null, synth: synth);
+    Future<void> open(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+    }
+
+    await open('Songs');
+    await open('Ocarina');
+    await open('Quick combos');
+    final combos = tester.widget<SongListPage>(find.byType(SongListPage)).songs!;
+    final exercises = combos.where((combo) => [
+      'First steps', 'Little steps', 'Up and back',
+      'Double B', 'High D', 'Final mix',
+    ].contains(combo.title)).toList();
+    expect(exercises.map((combo) => combo.notes.length), [3, 4, 5, 6, 7, 8]);
+    expect(
+      exercises.expand((combo) => combo.notes).map((note) => note.note).toSet(),
+      {74, 77, 81, 83, 86},
+    );
+    final library = await tester.runAsync(
+      () => services.songLibrary.songs(rootBundle),
+    );
+    expect(
+      library!.any((song) => exercises.any((combo) => song.matchesTitle(combo.title))),
+      isFalse,
+    );
+
+    // Local combo packs can put extra pages before the bundled exercises.
+    for (var page = 0; page < (combos.length / 6).ceil(); page++) {
+      if (find.text('First steps').evaluate().isNotEmpty) break;
+      final more = find.textContaining('More (page');
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pump();
+    }
+    await open('First steps');
+    expect(find.text('Press D4 · Sounds D5'), findsOneWidget);
+    await tester.tap(find.text('Play slowly'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 720));
+    await tester.pump(const Duration(milliseconds: 720));
+    await tester.pump(const Duration(milliseconds: 570));
+    expect(synth.ocarina.played, [74, 74, 77]);
+    expect(find.text('Note 1 of 3'), findsOneWidget);
+    synth.ocarina.played.clear();
+
+    services.midi.feed(const NoteEvent(69, 100, on: true));
+    services.midi.feed(const NoteEvent(69, 0, on: false));
+    await tester.pump();
+    expect(find.text('Note 1 of 3'), findsOneWidget);
+
+    services.midi.feed(const NoteEvent(62, 100, on: true));
+    services.midi.feed(const NoteEvent(62, 100, on: true));
+    await tester.pump();
+    expect(find.text('Note 2 of 3'), findsOneWidget);
+    services.midi.feed(const NoteEvent(62, 0, on: false));
+    services.midi.feed(const NoteEvent(62, 100, on: true));
+    services.midi.feed(const NoteEvent(62, 0, on: false));
+    services.midi.feed(const NoteEvent(65, 100, on: true));
+    services.midi.feed(const NoteEvent(65, 0, on: false));
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(synth.ocarina.played, [81, 74, 74, 77]);
+    expect(find.text('Combo complete!'), findsOneWidget);
+    expect(find.text('Next: Little steps'), findsOneWidget);
+
+    services.midi.feed(const NoteEvent(65, 100, on: true));
+    services.midi.feed(const NoteEvent(65, 0, on: false));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('Little steps'), findsOneWidget);
+    expect(find.text('Note 1 of 4'), findsOneWidget);
+    expect(services.settings.lastGame.value, isNull);
     expect(tester.takeException(), isNull);
   });
 }

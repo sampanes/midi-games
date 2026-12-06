@@ -32,6 +32,7 @@ class Song {
     this.guideLeft = const [],
     this.guideBeginner = const [],
     this.practiceGuide = false,
+    this.endMs,
   });
 
   factory Song.fromJson(
@@ -57,6 +58,7 @@ class Song {
       guideLeft: read(guide?['left']),
       guideBeginner: read(guide?['beginner']),
       practiceGuide: guide?['practice'] == true,
+      endMs: json['endMs'] as int?,
     );
   }
 
@@ -79,6 +81,9 @@ class Song {
   final List<SongNote> guideLeft;
   final List<SongNote> guideBeginner;
   final bool practiceGuide;
+
+  // Optional end of a phrase, including any silence after its final note.
+  final int? endMs;
 
   // The tune, one note at a time: what the player plays.
   final List<SongNote> notes;
@@ -125,13 +130,13 @@ const scaleSong = Song('Scale', [
   SongNote(64, 0, 300), SongNote(62, 0, 300), SongNote(60, 0, 500),
 ]);
 
-// The built-in tunes and any bundled from private/songs, by title. A song of
-// your own with a built-in tune's title (a sample saved in the song editor)
-// replaces it.
+// Prefer private songs over built-ins with the same ID or title. Keep the
+// other spellings available for saved song lists and future imports.
 Future<List<Song>> loadSongs(AssetBundle bundle) async {
   final manifest = await AssetManifest.loadFromAssetBundle(bundle);
   final assets = manifest.listAssets().toSet();
   final byTitle = <String, Song>{};
+  final titleById = <String, String>{};
   for (final folder in ['assets/builtin/', 'assets/songs/']) {
     final paths = assets
         .where((path) => path.startsWith(folder) && path.endsWith('.json'))
@@ -140,15 +145,30 @@ Future<List<Song>> loadSongs(AssetBundle bundle) async {
     for (final path in paths) {
       final json = jsonDecode(await bundle.loadString(path)) as Map<String, dynamic>;
       final stem = path.substring(0, path.length - 5);
+      final id = stem.substring(folder.length);
       final guidePath = '$stem.roll';
+      final title = json['title'] as String;
+      final key = title.trim().toLowerCase();
+      final oldKey = titleById[id];
+      final oldById = byTitle[oldKey];
+      final sameId = oldById?.id == id ? oldById : null;
+      final replaced = {?sameId, ?byTitle[key]};
+      final titles = {
+        title,
+        for (final old in replaced) ...[old.title, ...old.previousTitles],
+      };
       final song = Song.fromJson(
         json,
-        id: stem.substring(folder.length),
+        id: id,
+        previousTitles: titles.length > 1 ? titles.toList() : const [],
         guide: assets.contains(guidePath)
             ? jsonDecode(await bundle.loadString(guidePath)) as Map<String, dynamic>
             : null,
       );
-      if (song.notes.isNotEmpty) byTitle[song.title] = song;
+      if (song.notes.isEmpty) continue;
+      if (sameId != null) byTitle.remove(oldKey);
+      byTitle[key] = song;
+      titleById[id] = key;
     }
   }
   return byTitle.values.toList()..sort((a, b) => a.title.compareTo(b.title));

@@ -41,7 +41,7 @@ class _BundledSong extends CachingAssetBundle {
               'title': key == path ? 'Familiar tune' : 'The familiar tune',
               'group': 'Kids',
               'notes': [
-                [60, 0, 300],
+                [key == path ? 60 : 62, 0, 300],
               ],
             }),
           ),
@@ -160,11 +160,15 @@ void main() {
   );
 
   test(
-    'bundled copies with the same ID keep both lookup names after import',
+    'bundled copies with the same ID use the private chart and keep both names',
     () async {
       final library = SongLibrary();
       final asset = _BundledSong(duplicate: true);
-      expect(await library.songs(asset), hasLength(2));
+      final bundled = (await library.songs(asset)).single;
+      expect(bundled.title, 'The familiar tune');
+      expect(bundled.notes.single.note, 62);
+      expect(bundled.matchesTitle('Familiar tune'), isTrue);
+      expect(bundled.progressTitle, 'The familiar tune');
       await library.importPack(
         SongPack.decode(_packJson([_entry('familiar', 'The familiar tune')])),
         asset,
@@ -172,6 +176,8 @@ void main() {
       final song = (await library.songs(asset)).single;
       expect(song.matchesTitle('Familiar tune'), isTrue);
       expect(song.progressTitle, 'The familiar tune');
+      expect(await library.undo(), isTrue);
+      expect((await library.songs(asset)).single.notes.single.note, 62);
     },
   );
 

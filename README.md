@@ -249,6 +249,13 @@ The accompanying `review.json` records note counts and hashes of the inputs
 and outputs. Import the pack through **Songs > My songs > Song imports** to
 hear and play it on the app.
 
+```powershell
+python scripts/review-song.py stage-batch my-first-song my-second-song
+```
+
+Each song keeps its own staged files and review record. Once all songs pass
+their checks, `batch.keygames.json` contains the entire group in one import.
+
 ## App: Key Games (Flutter, phone and PC)
 
 `apps/key_games` is the same Color Keys game as a native app for Android and

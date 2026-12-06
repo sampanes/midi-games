@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/services.dart';
 import '../app/settings.dart';
@@ -12,6 +15,23 @@ import 'ocarina_play_page.dart';
 
 const ocarinaGameId = 'ocarina';
 const ocarinaColors = [Color(0xFFB9654F), Color(0xFFE7A35E)];
+
+// Concert pitches D5, F5, A5, B5 and D6. Keep the exercises on the ocarina
+// menu so they do not appear in the song library or in other games.
+final _quickCombos = [
+  for (final (title, pitches) in const [
+    ('First steps', [74, 74, 77]),
+    ('Little steps', [77, 74, 77, 81]),
+    ('Up and back', [74, 77, 81, 77, 74]),
+    ('Double B', [81, 83, 83, 77, 81, 74]),
+    ('High D', [81, 83, 86, 83, 81, 77, 74]),
+    ('Final mix', [74, 81, 77, 83, 86, 81, 83, 74]),
+  ])
+    Song(title, [
+      for (final (index, pitch) in pitches.indexed)
+        SongNote(pitch, index * 480, 380),
+    ]),
+];
 
 class OcarinaMenu extends StatelessWidget {
   const OcarinaMenu({super.key});
@@ -57,7 +77,81 @@ class OcarinaMenu extends StatelessWidget {
           colors: const [Color(0xFF6D628C), Color(0xFF524775)],
           onPick: (context) => _go(context, const _OcarinaSetupPage()),
         ),
+        MenuItem(
+          title: 'Quick combos',
+          subtitle: 'Play patterns of three to eight notes',
+          icon: Icons.bolt_rounded,
+          colors: const [Color(0xFF79512D), Color(0xFFB97837)],
+          onPick: (context) => _go(context, const _QuickCombosPage()),
+        ),
       ],
+    );
+  }
+}
+
+class _QuickCombosPage extends StatefulWidget {
+  const _QuickCombosPage();
+
+  @override
+  State<_QuickCombosPage> createState() => _QuickCombosPageState();
+}
+
+class _QuickCombosPageState extends State<_QuickCombosPage> {
+  late final Future<List<Song>> _songs = _load();
+
+  Future<List<Song>> _load() async {
+    final bundle = DefaultAssetBundle.of(context);
+    const path = 'assets/ocarina/quick-combos.json';
+    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
+    if (!manifest.listAssets().contains(path)) return _quickCombos;
+    final rows = jsonDecode(await bundle.loadString(path)) as List<dynamic>;
+    final songs = <Song>[];
+    for (final row in rows) {
+      final song = Song.fromJson(row as Map<String, dynamic>);
+      if (song.title.trim().isEmpty || song.notes.isEmpty) {
+        throw const FormatException('A combo needs a title and notes.');
+      }
+      var lastStart = -1;
+      for (final note in song.notes) {
+        if (!isOcarinaNote(note.note) || note.startMs <= lastStart ||
+            note.lengthMs <= 0) {
+          throw const FormatException('Invalid ocarina combo notes.');
+        }
+        lastStart = note.startMs;
+      }
+      final last = song.notes.last;
+      if (song.endMs != null && song.endMs! < last.startMs + last.lengthMs) {
+        throw const FormatException('A combo cannot end before its last note.');
+      }
+      songs.add(song);
+    }
+    return [...songs, ..._quickCombos];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<Song>>(
+      future: _songs,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const GamePage(
+            title: 'Quick combos',
+            body: Center(child: Text('Could not load the combos.')),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const GamePage(
+            title: 'Quick combos',
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        return SongListPage(
+          title: 'Quick combos',
+          levels: false,
+          songs: snapshot.data!,
+          play: (song) => OcarinaPlayPage(song: song, combo: true),
+        );
+      },
     );
   }
 }

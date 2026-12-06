@@ -35,6 +35,7 @@
 # Local operator and assistant metadata
 /.claude/
 /.codex/
+/.codex-attachments/
 /.agents/
 /AGENTS.md
 /CLAUDE.md
@@ -73,3 +74,4 @@ Desktop.ini
 
 # Optional local ocarina recordings or sound packs
 /apps/key_games/assets/ocarina/*.wav
+/apps/key_games/assets/ocarina/quick-combos.json

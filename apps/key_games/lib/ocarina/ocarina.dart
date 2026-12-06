@@ -105,8 +105,22 @@ String ocarinaNoteName(int note) => '${_letters[note % 12]}${note ~/ 12 - 1}';
 // accidentals, then the original key and the smallest shift. Never fold
 // individual notes into a different octave or substitute the backing part.
 Song? fitOcarinaSong(Song song) {
-  if (song.notes.isEmpty) return null;
-  final pitches = song.notes.map((note) => note.note);
+  final lesson = song.guideBeginner.isNotEmpty
+      ? song.guideBeginner
+      : song.practiceGuide
+      ? song.guideNotes
+      : null;
+  return (lesson == null ? null : _fitMelody(song, lesson)) ??
+      _fitMelody(song, song.notes);
+}
+
+Song? _fitMelody(Song song, List<SongNote> notes) {
+  if (notes.isEmpty) return null;
+  // Simultaneous attacks are chords. The ocarina can only sound one note.
+  for (var i = 1; i < notes.length; i++) {
+    if (notes[i].startMs <= notes[i - 1].startMs) return null;
+  }
+  final pitches = notes.map((note) => note.note);
   final lowShift = ocarinaLow - pitches.reduce(min);
   final highShift = ocarinaHigh - pitches.reduce(max);
   int? bestShift;
@@ -129,7 +143,8 @@ Song? fitOcarinaSong(Song song) {
   final shift = bestShift;
   if (shift == null) return null;
   return Song(song.title, [
-    for (final n in song.notes) SongNote(n.note + shift, n.startMs, n.lengthMs),
+    for (final note in notes)
+      SongNote(note.note + shift, note.startMs, note.lengthMs),
   ], id: song.id, previousTitles: song.previousTitles, group: song.group);
 }
 
