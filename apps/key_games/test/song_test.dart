@@ -27,8 +27,8 @@ void main() {
 
   test('song groups come in the set order, unknown ones last by name', () {
     Song inGroup(String group) => Song('x', const [], group: group);
-    final songs = [for (final g in ['Zoo', 'Games', 'Kids', 'Apples', 'Kids', 'Classical']) inGroup(g)];
-    expect(songGroups(songs), ['Kids', 'Classical', 'Games', 'Apples', 'Zoo']);
+    final songs = [for (final g in ['Zoo', 'Games', 'Kids', 'Apples', 'Featured', 'Kids', 'Classical']) inGroup(g)];
+    expect(songGroups(songs), ['Featured', 'Kids', 'Classical', 'Games', 'Apples', 'Zoo']);
   });
 
   test('right notes walk through the song, repeated notes need repeated presses', () {

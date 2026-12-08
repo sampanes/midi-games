@@ -10,6 +10,20 @@ import 'helpers.dart';
 const demo = Song('Test Song', [SongNote(61, 0, 300), SongNote(64, 300, 300)]);
 
 void main() {
+  testWidgets('featured guide is accessible without changing the saved list',
+      (tester) async {
+    usePhone(tester, landscape: true);
+    const featured = Song('Example', [SongNote(60, 0, 300)], group: 'Featured');
+    final services = await pumpApp(tester, const KnownSongsPage(songs: [featured]));
+    await services.settings.setKnownSongs(const ['Existing']);
+    await tester.pump();
+    expect(find.text('Featured: Example'), findsOneWidget);
+    await tester.tap(find.text('Featured: Example'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SongGuidePage), findsOneWidget);
+    expect(services.settings.knownSongs.value, ['Existing']);
+  });
+
   testWidgets(
     'practice list distinguishes available songs and keeps additions',
     (tester) async {

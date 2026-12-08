@@ -98,7 +98,7 @@ class Song {
 
 // Groups listed first, in this order; any others follow by name.
 const songGroupOrder = [
-  'Kids', 'Holidays', 'Classical', 'Ballet', 'Musicals', 'Movies', 'Pop', 'Games', 'Anime', 'Rock',
+  'Featured', 'Kids', 'Holidays', 'Classical', 'Ballet', 'Musicals', 'Movies', 'Pop', 'Games', 'Anime', 'Rock',
 ];
 
 // The most stars a song can win in a game.

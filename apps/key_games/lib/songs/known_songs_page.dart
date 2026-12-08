@@ -163,6 +163,24 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
     final practice = (_songs ?? const <Song>[])
         .where((song) => song.practiceGuide)
         .toList();
+    final featured = (_songs ?? const <Song>[])
+        .where((song) => song.group == 'Featured')
+        .toList();
+    void openFeatured() {
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => featured.length == 1
+              ? SongGuidePage(song: featured.single)
+              : SongListPage(
+                  title: 'Featured songs',
+                  levels: false,
+                  songs: featured,
+                  play: (song) => SongGuidePage(song: song),
+                ),
+        ),
+      );
+    }
     void openPractice() {
       Navigator.push(
         context,
@@ -188,6 +206,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
           for (var i = 0; i < visible.length; i++)
             _letters[i]: () => _open(visible[i]),
           9: _add,
+          if (featured.isNotEmpty) 6: openFeatured,
           if (pages > 1) 11: next,
           if (practice.isNotEmpty) 8: openPractice,
         };
@@ -197,6 +216,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
           navigationLabels: {
             for (var i = 0; i < visible.length; i++) _letters[i]: visible[i],
             9: 'Add a song',
+            if (featured.isNotEmpty) 6: 'Featured songs',
             if (pages > 1) 11: 'Next page',
             if (practice.isNotEmpty) 8: 'Practice library',
           },
@@ -207,6 +227,14 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
                 'Save songs you want to remember. Open one to follow the keys.',
                 style: TextStyle(fontSize: 18),
               ),
+              if (featured.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: openFeatured,
+                  icon: const Icon(Icons.star_outline_rounded),
+                  label: Text(featured.length == 1
+                      ? 'Featured: ${featured.single.title}'
+                      : 'Featured songs'),
+                ),
               if (practice.isNotEmpty)
                 OutlinedButton.icon(
                   onPressed: openPractice,
