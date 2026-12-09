@@ -188,7 +188,8 @@ preserved; matching library songs carry over as favorites.
 Choose a favorite to practice. **Watch** shows the game's melody falling onto a
 visual piano. Press play to hear the notes and watch them land; pause, seek,
 restart, mute, or slow playback to follow along on a real piano. The visual
-piano does not need to be touched. **Melody + backing** includes the game's
+piano can also be tapped to hear notes without advancing playback; connected
+MIDI keys sound independently, too. **Melody + backing** includes the game's
 backing notes, in turquoise; backing may contain instruments besides piano. The
 view follows notes outside a wide keyboard and can also be swiped sideways.
 

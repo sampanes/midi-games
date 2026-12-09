@@ -67,6 +67,8 @@ class PackedSong {
       'group': _label(music['group'] ?? 'Songs', 'song group', 80),
       'notes': _notes(music['notes'], 'the tune for $title', required: true),
       'backing': _notes(music['backing'], 'the backing for $title'),
+      if (music['practiceNotice'] != null)
+        'practiceNotice': _label(music['practiceNotice'], 'practice notice', 800),
     };
     Map<String, dynamic>? guide;
     if (entry['guide'] != null) {

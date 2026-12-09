@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/audio/synth.dart';
+import 'package:key_games/midi/midi_input.dart';
 import 'package:key_games/songs/falling_song_view.dart';
 import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
+import 'package:key_games/widgets/piano_strip.dart' show keyColumn;
 
 import 'helpers.dart';
 
@@ -34,6 +36,17 @@ class _PreviewSynth extends RecordingSynth {
 
   @override
   SongPreviewVoice createSongPreviewVoice() => preview;
+}
+
+class _IndependentPreviewSynth extends RecordingSynth {
+  final voices = <_Preview>[];
+
+  @override
+  SongPreviewVoice createSongPreviewVoice() {
+    final voice = _Preview();
+    voices.add(voice);
+    return voice;
+  }
 }
 
 void main() {
@@ -81,12 +94,12 @@ void main() {
     await tester.tap(find.byTooltip('Play'));
     await tester.pump();
     expect(synth.preview.active, {0: 60, 1: 60, 2: 64});
-    await tester.tap(find.byTooltip('Mute sound'));
+    await tester.tap(find.byTooltip('Mute playback'));
     await tester.pump();
     expect(synth.preview.active, isEmpty);
     await tester.pump(const Duration(milliseconds: 300));
     expect(synth.preview.active, isEmpty);
-    await tester.tap(find.byTooltip('Turn sound on'));
+    await tester.tap(find.byTooltip('Unmute playback'));
     await tester.pump();
     expect(synth.preview.active, {0: 60, 1: 60, 2: 64});
     await tester.tap(find.byTooltip('Start again'));
@@ -94,6 +107,129 @@ void main() {
     expect(synth.preview.active, isEmpty);
     await tester.pumpWidget(const SizedBox());
     expect(synth.preview.active, isEmpty);
+  });
+
+  testWidgets('piano plays white and black keys with independent multi-touch', (tester) async {
+    usePhone(tester, landscape: true);
+    final synth = _IndependentPreviewSynth();
+    const song = Song('Touch', [SongNote(60, 0, 6000), SongNote(67, 6000, 1000)]);
+    await pumpApp(tester, const SongGuidePage(song: song), synth: synth);
+    final piano = find.byKey(const ValueKey('helper-piano-keys'));
+    final rect = tester.getRect(piano);
+    Offset key(int pitch, double y) {
+      final col = keyColumn(60, 71, rect.width, pitch);
+      return rect.topLeft + Offset(col.left + col.width / 2, rect.height * y);
+    }
+    final before = tester.widget<Slider>(find.byKey(const ValueKey('falling-seek'))).value;
+    final white = await tester.startGesture(key(60, .85), pointer: 1);
+    await tester.pump();
+    expect(synth.voices, hasLength(2)); // Demo and touch own separate voices.
+    expect(synth.voices[0].active, isEmpty);
+    expect(synth.voices[1].active.values, [60]);
+    dynamic painter = tester.widget<CustomPaint>(find.byKey(const ValueKey('falling-piano'))).painter;
+    expect(painter.manualHeld, contains(60));
+    final black = await tester.startGesture(key(61, .25), pointer: 2);
+    await tester.pump();
+    expect(synth.voices[1].active.values.toSet(), {60, 61});
+    expect(tester.widget<Slider>(find.byKey(const ValueKey('falling-seek'))).value, before);
+    // Dragging on the keyboard plays the next note rather than advancing song.
+    await black.moveTo(key(62, .85));
+    await tester.pump();
+    expect(synth.voices[1].active.values.toSet(), {60, 62});
+    await white.cancel();
+    await tester.pump();
+    expect(synth.voices[1].active.values, [62]);
+    await black.up();
+    await tester.pump();
+    expect(synth.voices[1].active, isEmpty);
+    painter = tester.widget<CustomPaint>(find.byKey(const ValueKey('falling-piano'))).painter;
+    expect(painter.manualHeld, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MIDI and touch remain independent from the falling song', (tester) async {
+    usePhone(tester, landscape: true);
+    final synth = _IndependentPreviewSynth();
+    const song = Song('Live', [SongNote(60, 0, 6000)]);
+    final services = await pumpApp(tester, const SongGuidePage(song: song), synth: synth);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2100));
+    expect(synth.voices[0].active.values, [60]);
+    services.midi.feed(const NoteEvent(60, 100, on: true));
+    await tester.pump();
+    expect(synth.voices, hasLength(2));
+    expect(synth.voices[1].active.values, [60]);
+    expect(synth.voices[0].active.values, [60]);
+    final dynamic painter = tester.widget<CustomPaint>(find.byKey(const ValueKey('falling-piano'))).painter;
+    expect(painter.manualHeld, contains(60));
+    services.midi.feed(const NoteEvent(60, 0, on: false));
+    await tester.pump();
+    expect(synth.voices[1].active, isEmpty);
+    expect(synth.voices[0].active.values, [60]);
+    services.midi.feed(const NoteEvent(62, 100, on: true));
+    await tester.pump();
+    services.midi.connected.value = const [];
+    await tester.pump();
+    expect(synth.voices[1].active, isEmpty); // Unplugging cannot leave a note held.
+    expect(synth.voices[0].active.values, [60]);
+    await tester.pumpWidget(const SizedBox());
+    expect(synth.voices[0].active, isEmpty);
+  });
+
+  testWidgets('muting, pausing and restarting playback do not cut a touched key', (tester) async {
+    usePhone(tester, landscape: true);
+    final synth = _IndependentPreviewSynth();
+    const song = Song('Independent', [SongNote(60, 0, 6000)]);
+    await pumpApp(tester, const SongGuidePage(song: song), synth: synth);
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2100));
+    expect(synth.voices[0].active.values, [60]);
+    final rect = tester.getRect(find.byKey(const ValueKey('helper-piano-keys')));
+    final column = keyColumn(60, 64, rect.width, 60);
+    final finger = await tester.startGesture(rect.topLeft + Offset(column.left + column.width / 2, rect.height * .85));
+    await tester.pump();
+    expect(synth.voices[1].active.values, [60]);
+    await tester.tap(find.byTooltip('Mute playback'));
+    await tester.pump();
+    expect(synth.voices[0].active, isEmpty);
+    expect(synth.voices[1].active.values, [60]);
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Start again'));
+    await tester.pump();
+    expect(synth.voices[1].active.values, [60]);
+    await finger.up();
+    await tester.pump();
+    expect(synth.voices[1].active, isEmpty);
+  });
+
+  testWidgets('unfinished-song notice stays visible and can be read in full', (tester) async {
+    usePhone(tester, landscape: true);
+    const notice = 'Unfinished: missing phrases are intentionally silent.';
+    const song = Song('Draft', [SongNote(60, 0, 300)], practiceNotice: notice);
+    await pumpApp(tester, const SongGuidePage(song: song));
+    expect(find.text(notice), findsOneWidget);
+    await tester.tap(find.byTooltip('About these notes'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining(notice)), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Read'));
+    await tester.pump();
+    expect(find.text(notice), findsOneWidget);
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).description, contains(notice));
+  });
+
+  testWidgets('playback controls fit a narrow portrait phone with large text', (tester) async {
+    usePhone(tester);
+    const song = Song('Controls', [SongNote(60, 0, 300)]);
+    await pumpApp(tester, const SongGuidePage(song: song), textScale: 1.3);
+    expect(find.byTooltip('Play'), findsOneWidget);
+    expect(find.byTooltip('Mute playback'), findsOneWidget);
+    expect(find.byKey(const ValueKey('helper-piano-keys')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('switching parts or reading stops only the preview', (tester) async {
@@ -209,11 +345,16 @@ void main() {
     expect(position.pixels, followed); // A long prior note must not pull it back.
 
     final gesture = await tester.startGesture(tester.getCenter(scrollable));
+    final second = await tester.startGesture(tester.getCenter(scrollable));
     position.jumpTo(0);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(position.pixels, 0); // Never fight a finger on the piano roll.
     await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    expect(position.pixels, 0); // The other finger is still down.
+    await second.up();
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(position.pixels, 0); // Leave time to explore after a swipe.

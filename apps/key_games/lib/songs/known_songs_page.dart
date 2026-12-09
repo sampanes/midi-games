@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 
 import '../app/services.dart';
 import '../app/theme.dart';
+import '../audio/synth.dart';
 import '../games/color_keys_rules.dart';
+import '../midi/midi_input.dart';
 import '../widgets/game_page.dart';
 import 'song.dart';
 import 'falling_song_view.dart';
@@ -166,11 +168,64 @@ class SongGuidePage extends StatefulWidget {
   State<SongGuidePage> createState() => _SongGuidePageState();
 }
 
-class _SongGuidePageState extends State<SongGuidePage> {
+class _SongGuidePageState extends State<SongGuidePage> with WidgetsBindingObserver {
   bool _watch = true;
   bool _includeBacking = false;
+  SongPreviewVoice? _midiVoice;
+  final Map<int, int> _midiHeld = {};
+  late final MidiInput _midi;
+  late Set<String> _connectedDevices;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _midi = AppServices.of(context).midi;
+    _connectedDevices = _midi.connected.value.toSet();
+    _midi.connected.addListener(_connectionChanged);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _releaseMidi();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _midi.connected.removeListener(_connectionChanged);
+    _midiVoice?.stop();
+    super.dispose();
+  }
+
+  // Live keys have their own voices, independent of the falling-note audio.
+  void _onMidi(NoteEvent event) {
+    final id = event.channel * 128 + event.note;
+    if (event.on) {
+      (_midiVoice ??= AppServices.of(context).synth.createSongPreviewVoice()).noteOn(id, event.note);
+      _midiHeld[id] = event.note;
+    } else {
+      _midiVoice?.noteOff(id);
+      _midiHeld.remove(id);
+    }
+    setState(() {});
+  }
+
+  void _connectionChanged() {
+    final now = _midi.connected.value.toSet();
+    if (_connectedDevices.difference(now).isNotEmpty) _releaseMidi();
+    _connectedDevices = now;
+  }
+
+  void _releaseMidi() {
+    _midiVoice?.stop();
+    if (_midiHeld.isEmpty) return;
+    _midiHeld.clear();
+    if (mounted) setState(() {});
+  }
 
   void _listen(List<SongNote> notes) {
+    _releaseMidi();
     const timeScale = 1.5;
     final preview = Song(widget.song.title, [
       for (final note in notes)
@@ -187,6 +242,7 @@ class _SongGuidePageState extends State<SongGuidePage> {
   }
 
   void _play() {
+    _releaseMidi();
     Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -205,9 +261,12 @@ class _SongGuidePageState extends State<SongGuidePage> {
     final notes = backing.isEmpty
         ? song.notes
         : ([...song.notes, ...backing]..sort((a, b) => a.startMs.compareTo(b.startMs)));
-    const description = 'These are the same melody and backing notes used in the song games. Backing may include other instruments.';
+    const baseDescription = 'These are the same melody and backing notes used in the song games. Backing may include other instruments.';
+    final notice = song.practiceNotice;
+    final description = notice == null ? baseDescription : '$baseDescription\n\n$notice';
     return GamePage(
       title: song.title,
+      onNote: _onMidi,
       compactHeader: true,
       headerPadding: EdgeInsets.zero,
       body: notes.isEmpty
@@ -254,24 +313,42 @@ class _SongGuidePageState extends State<SongGuidePage> {
                         IconButton(
                           tooltip: 'About these notes',
                           icon: const Icon(Icons.info_outline_rounded),
-                          onPressed: () => showDialog<void>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              title: const Text('About these notes'),
-                              content: Text(description),
-                              actions: [
-                                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-                              ],
-                            ),
-                          ),
+                          onPressed: () {
+                            _releaseMidi();
+                            showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: const Text('About these notes'),
+                                content: Text(description),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       if (_includeBacking)
                         const _PartsLegend(),
                     ],
                   ),
+                if (notice != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      notice,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: Colors.white70),
+                    ),
+                  ),
                 Expanded(
                   child: _watch
-                      ? FallingSongView(key: ValueKey('falling-$_includeBacking'), notes: notes, left: backing.toSet())
+                      ? FallingSongView(
+                          key: ValueKey('falling-$_includeBacking'),
+                          notes: notes,
+                          left: backing.toSet(),
+                          midiHeld: _midiHeld.values.toSet(),
+                        )
                       : PianoRoll(
                           notes: notes,
                           left: backing.toSet(),

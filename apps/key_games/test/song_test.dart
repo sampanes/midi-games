@@ -12,6 +12,7 @@ void main() {
     final song = Song.fromJson({
       'title': 'Tune',
       'source': 'tune.mid',
+      'practiceNotice': 'Draft timing',
       'notes': [
         [60, 0, 250],
         [62, 300, 250],
@@ -22,6 +23,7 @@ void main() {
     expect(song.notes[1].note, 62);
     expect(song.notes[1].startMs, 300);
     expect(song.group, 'Songs');
+    expect(song.practiceNotice, 'Draft timing');
     expect(Song.fromJson({'title': 'T', 'group': 'Pop', 'notes': []}).group, 'Pop');
   });
 

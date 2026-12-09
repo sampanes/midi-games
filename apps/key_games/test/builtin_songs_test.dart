@@ -29,7 +29,10 @@ void main() {
       for (final n in song.notes) {
         expect(n.startMs, greaterThanOrEqualTo(last), reason: song.title);
         expect(n.lengthMs, greaterThan(0), reason: song.title);
-        expect(n.note, inInclusiveRange(48, 84), reason: song.title);
+        // Built-in samples fit the default 37-key keyboard; personal charts
+        // may legitimately use other notes supported by the games and synth.
+        expect(n.note, inInclusiveRange(samples.contains(song.title) ? 48 : 12,
+            samples.contains(song.title) ? 84 : 103), reason: song.title);
         last = n.startMs;
       }
       // The band plays while the tune does, never after it.

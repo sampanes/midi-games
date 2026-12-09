@@ -96,7 +96,12 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
   String? _nudge;
   Timer? _nudgeTimer;
 
-  int get _shift => widget.chords ? 0 : _base - 48;
+  // The usual game charts fit the centered 37-key keyboard, so its octave
+  // buttons move the chart with the picture. A chart containing notes outside
+  // that range is already in its intended register: moving its target when
+  // the player reaches an outer key can make that note impossible to hit.
+  bool get _outsideDefaultKeyboard => _lowest < 48 || _highest > 84;
+  int get _shift => widget.chords || _outsideDefaultKeyboard ? 0 : _base - 48;
   bool get _glow => widget.difficulty == Difficulty.easy;
   bool get _colored => !widget.difficulty.atLeast(Difficulty.hard);
   bool get _hidden => widget.difficulty == Difficulty.expert;
@@ -107,7 +112,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
   // Colored levels picture just the song's keys. So does every level with
   // no keyboard connected, where the picture is the keyboard and a song can
   // be wider than the one octave it shows otherwise.
-  ({int low, int high})? get _span => _colored || !AppServices.hasKeyboard(context)
+  ({int low, int high})? get _span => _outsideDefaultKeyboard || _colored || !AppServices.hasKeyboard(context)
       ? whiteSpan(_lowest + _shift, _highest + _shift)
       : null;
 

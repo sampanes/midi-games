@@ -32,6 +32,7 @@ class Song {
     this.guideLeft = const [],
     this.guideBeginner = const [],
     this.practiceGuide = false,
+    this.practiceNotice,
     this.endMs,
   });
 
@@ -58,6 +59,7 @@ class Song {
       guideLeft: read(guide?['left']),
       guideBeginner: read(guide?['beginner']),
       practiceGuide: guide?['practice'] == true,
+      practiceNotice: json['practiceNotice'] as String?,
       endMs: json['endMs'] as int?,
     );
   }
@@ -81,6 +83,9 @@ class Song {
   final List<SongNote> guideLeft;
   final List<SongNote> guideBeginner;
   final bool practiceGuide;
+
+  // A note about the game chart itself, rather than a separate score guide.
+  final String? practiceNotice;
 
   // Optional end of a phrase, including any silence after its final note.
   final int? endMs;

@@ -83,6 +83,20 @@ String _packJson(List<Map<String, Object>> entries, {int version = 1}) =>
     });
 
 void main() {
+  test('a chart notice survives import and library reload', () async {
+    final folder = await Directory.systemTemp.createTemp('key-games-notice-');
+    addTearDown(() => folder.delete(recursive: true));
+    final asset = _BundledSong();
+    final entry = _entry('draft', 'Unfinished draft');
+    (entry['song'] as Map<String, Object>)['practiceNotice'] =
+        'Unfinished: the unknown phrases are silent.';
+    final library = SongLibrary(directory: () async => folder);
+    await library.importPack(SongPack.decode(_packJson([entry])), asset);
+    final reloaded = SongLibrary(directory: () async => folder);
+    final draft = (await reloaded.songs(asset)).singleWhere((song) => song.id == 'draft');
+    expect(draft.practiceNotice, 'Unfinished: the unknown phrases are silent.');
+  });
+
   test('a favorite follows an updated shared song and its new notes', () async {
     SharedPreferences.setMockInitialValues({});
     final settings = await Settings.load();

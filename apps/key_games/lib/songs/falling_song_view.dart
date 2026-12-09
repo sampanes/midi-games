@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -10,13 +11,14 @@ import '../games/color_keys_rules.dart';
 import '../widgets/piano_strip.dart' show keyColumn;
 import 'song.dart';
 
-// A demonstration, not a playable keyboard: its clock runs independently of
-// MIDI input, and every preview note owns its own audio voice.
+// The demonstration clock is independent of touch and MIDI input. The piano
+// can also be played freely without advancing the demonstration.
 class FallingSongView extends StatefulWidget {
-  const FallingSongView({super.key, required this.notes, this.left = const {}});
+  const FallingSongView({super.key, required this.notes, this.left = const {}, this.midiHeld = const {}});
 
   final List<SongNote> notes;
   final Set<SongNote> left;
+  final Set<int> midiHeld;
 
   @override
   State<FallingSongView> createState() => _FallingSongViewState();
@@ -33,12 +35,15 @@ class _FallingSongViewState extends State<FallingSongView>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final Ticker _ticker;
   late final SongPreviewVoice _voice;
+  SongPreviewVoice? _touchVoice;
   late final List<_NoteEvent> _events;
   late final int _duration;
   late final int _leadIn;
   late final ({int low, int high}) _span;
   final ScrollController _horizontal = ScrollController();
   final Set<int> _active = {};
+  // Each pointer owns its note, so chords and cancellation are independent.
+  final Map<int, int?> _touchNotes = {};
   double _position = 0;
   double _anchor = 0;
   double _speed = 1;
@@ -46,7 +51,7 @@ class _FallingSongViewState extends State<FallingSongView>
   bool _playing = false;
   bool _muted = false;
   bool _centered = false;
-  bool _touchingRoll = false;
+  final Set<int> _rollPointers = {};
   bool _following = false;
   Duration _lastTick = Duration.zero;
   Duration _followAfter = Duration.zero;
@@ -85,7 +90,11 @@ class _FallingSongViewState extends State<FallingSongView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed && _playing) _pause();
+    if (state != AppLifecycleState.resumed) {
+      if (_playing) _pause();
+      _releaseTouchNotes();
+      _rollPointers.clear();
+    }
   }
 
   @override
@@ -94,7 +103,54 @@ class _FallingSongViewState extends State<FallingSongView>
     _ticker.dispose();
     _horizontal.dispose();
     _voice.stop();
+    _touchVoice?.stop();
     super.dispose();
+  }
+
+  // Black keys are tested first, just as they are drawn above white keys.
+  int? _keyAt(Offset point, double width, double height) {
+    if (point.dx < 0 || point.dx >= width || point.dy < 0 || point.dy >= height) return null;
+    for (final white in [false, true]) {
+      if (!white && point.dy >= height * .60) continue;
+      for (var note = _span.low; note <= _span.high; note++) {
+        if (pitchClasses[pitchClass(note)].white != white) continue;
+        final column = keyColumn(_span.low, _span.high, width, note);
+        if (point.dx >= column.left && point.dx < column.left + column.width) return note;
+      }
+    }
+    return null;
+  }
+
+  void _touchDown(PointerDownEvent event, double width, double height) {
+    final note = _keyAt(event.localPosition, width, height);
+    if (note == null) return;
+    _touchNotes[event.pointer] = note;
+    (_touchVoice ??= AppServices.of(context).synth.createSongPreviewVoice()).noteOn(event.pointer, note);
+    setState(() {});
+  }
+
+  void _touchMove(PointerMoveEvent event, double width, double height) {
+    if (!_touchNotes.containsKey(event.pointer)) return;
+    final next = _keyAt(event.localPosition, width, height);
+    if (_touchNotes[event.pointer] == next) return;
+    _touchVoice?.noteOff(event.pointer);
+    _touchNotes[event.pointer] = next;
+    if (next != null) _touchVoice?.noteOn(event.pointer, next);
+    setState(() {});
+  }
+
+  void _touchUp(int pointer) {
+    if (!_touchNotes.containsKey(pointer)) return;
+    _touchNotes.remove(pointer);
+    _touchVoice?.noteOff(pointer);
+    setState(() {});
+  }
+
+  void _releaseTouchNotes() {
+    if (_touchNotes.isEmpty) return;
+    _touchVoice?.stop();
+    _touchNotes.clear();
+    if (mounted) setState(() {});
   }
 
   void _tick(Duration elapsed) {
@@ -123,7 +179,7 @@ class _FallingSongViewState extends State<FallingSongView>
   // would leave the viewport. After a manual swipe, give the player time to
   // explore before following resumes. Playback itself never waits for this.
   void _followNotes({bool force = false}) {
-    if ((!_playing && !force) || _touchingRoll || _following || (!force && _lastTick < _followAfter) ||
+    if ((!_playing && !force) || _rollPointers.isNotEmpty || _following || (!force && _lastTick < _followAfter) ||
         !_horizontal.hasClients || _horizontal.position.maxScrollExtent <= 0) {
       return;
     }
@@ -245,6 +301,7 @@ class _FallingSongViewState extends State<FallingSongView>
         Expanded(
           child: LayoutBuilder(builder: (context, constraints) {
             final width = math.max(constraints.maxWidth, whiteCount * 23.0);
+            final keyHeight = math.min(78.0, constraints.maxHeight * .28);
             _rollWidth = width;
             if (!_centered && width > constraints.maxWidth) {
               _centered = true;
@@ -258,18 +315,18 @@ class _FallingSongViewState extends State<FallingSongView>
               });
             }
             return Listener(
-              onPointerDown: (_) {
-                _touchingRoll = true;
+              onPointerDown: (event) {
+                _rollPointers.add(event.pointer);
                 if (_following && _horizontal.hasClients) {
                   _horizontal.jumpTo(_horizontal.offset);
                 }
               },
-              onPointerUp: (_) {
-                _touchingRoll = false;
+              onPointerUp: (event) {
+                _rollPointers.remove(event.pointer);
                 _followAfter = _lastTick + const Duration(seconds: 3);
               },
-              onPointerCancel: (_) {
-                _touchingRoll = false;
+              onPointerCancel: (event) {
+                _rollPointers.remove(event.pointer);
                 _followAfter = _lastTick + const Duration(seconds: 3);
               },
               child: SingleChildScrollView(
@@ -278,15 +335,44 @@ class _FallingSongViewState extends State<FallingSongView>
                 child: SizedBox(
                   width: width,
                   height: constraints.maxHeight,
-                  child: CustomPaint(
-                    key: const ValueKey('falling-piano'),
-                    painter: _FallingPainter(
-                      notes: widget.notes,
-                      left: widget.left,
-                      active: _active.map((i) => widget.notes[i]).toSet(),
-                      position: _position,
-                      span: _span,
-                    ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      CustomPaint(
+                        key: const ValueKey('falling-piano'),
+                        painter: _FallingPainter(
+                          notes: widget.notes,
+                          left: widget.left,
+                          active: _active.map((i) => widget.notes[i]).toSet(),
+                          manualHeld: {...widget.midiHeld, ..._touchNotes.values.whereType<int>()},
+                          position: _position,
+                          span: _span,
+                        ),
+                      ),
+                      Positioned(
+                        left: 0, right: 0, bottom: 0, height: keyHeight,
+                        child: Semantics(
+                          label: 'Piano keys. Touch to play.',
+                          child: RawGestureDetector(
+                            // A swipe on the falling notes scrolls horizontally;
+                            // dragging across the keys plays without scrolling.
+                            gestures: {
+                              EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+                                () => EagerGestureRecognizer(), (_) {},
+                              ),
+                            },
+                            child: Listener(
+                              key: const ValueKey('helper-piano-keys'),
+                              behavior: HitTestBehavior.opaque,
+                              onPointerDown: (event) => _touchDown(event, width, keyHeight),
+                              onPointerMove: (event) => _touchMove(event, width, keyHeight),
+                              onPointerUp: (event) => _touchUp(event.pointer),
+                              onPointerCancel: (event) => _touchUp(event.pointer),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -294,18 +380,23 @@ class _FallingSongViewState extends State<FallingSongView>
           }),
         ),
         Row(children: [
-          IconButton(
-            tooltip: _playing ? 'Pause' : 'Play',
-            icon: Icon(_playing ? Icons.pause_circle_filled : Icons.play_circle_fill),
-            onPressed: _playing ? _pause : _play,
+          Tooltip(
+            message: _playing ? 'Pause' : 'Play',
+            child: FilledButton.tonalIcon(
+              icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+              label: Text(_playing ? 'Pause' : 'Play'),
+              onPressed: _playing ? _pause : _play,
+            ),
           ),
           IconButton(
             tooltip: 'Start again',
+            visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.replay_rounded),
             onPressed: _restart,
           ),
           IconButton(
-            tooltip: _muted ? 'Turn sound on' : 'Mute sound',
+            tooltip: _muted ? 'Unmute playback' : 'Mute playback',
+            visualDensity: VisualDensity.compact,
             icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded),
             onPressed: _toggleSound,
           ),
@@ -327,7 +418,7 @@ class _FallingSongViewState extends State<FallingSongView>
                 PopupMenuItem(value: speed, child: Text('${speed == 1 ? '1' : speed}×')),
             ],
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
               child: Text('${_speed == 1 ? '1' : _speed}×'),
             ),
           ),
@@ -340,11 +431,12 @@ class _FallingSongViewState extends State<FallingSongView>
 }
 
 class _FallingPainter extends CustomPainter {
-  const _FallingPainter({required this.notes, required this.left, required this.active,
+  const _FallingPainter({required this.notes, required this.left, required this.active, required this.manualHeld,
     required this.position, required this.span});
   final List<SongNote> notes;
   final Set<SongNote> left;
   final Set<SongNote> active;
+  final Set<int> manualHeld;
   final double position;
   final ({int low, int high}) span;
   static const _leftColor = Color(0xFF73D5CB);
@@ -391,6 +483,7 @@ class _FallingPainter extends CustomPainter {
         final activeNote = active.where((n) => n.note == note).firstOrNull;
         final color = isActive
             ? (left.contains(activeNote) ? _leftColor : noteColor(note))
+            : manualHeld.contains(note) ? noteColor(note)
             : white ? const Color(0xFFF5F3EF) : const Color(0xFF18151E);
         final height = white ? keyHeight : keyHeight * .60;
         final rect = Rect.fromLTWH(col.left + .6, hitY, col.width - 1.2, height);
