@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:key_games/midi/midi_input.dart';
 import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/songs/song_play_page.dart';
@@ -12,8 +11,7 @@ import 'helpers.dart';
 // content at the end exercise the same layout as a real piano MIDI.
 const landscapeSong = Song(
   'Landscape practice',
-  [SongNote(60, 0, 500)],
-  guideNotes: [
+  [
     SongNote(48, 0, 2500),
     SongNote(60, 0, 500),
     SongNote(64, 0, 500),
@@ -23,57 +21,46 @@ const landscapeSong = Song(
 );
 
 void main() {
-  testWidgets('guide switches from the beginner line to playable two-hand chords', (
+  testWidgets('guide shows the game melody and optional backing', (
     tester,
   ) async {
     usePhone(tester, landscape: true);
     const song = Song(
       'Starter phrase',
       [SongNote(64, 0, 300)],
+      backing: [SongNote(52, 0, 700)],
       guideNotes: [SongNote(67, 0, 180), SongNote(69, 400, 180)],
       guideLeft: [SongNote(52, 0, 700)],
       guideBeginner: [SongNote(55, 0, 180), SongNote(57, 400, 180)],
       practiceGuide: true,
     );
-    final services = await pumpApp(tester, const SongGuidePage(song: song));
+    await pumpApp(tester, const SongGuidePage(song: song));
     await tester.tap(find.text('Read'));
     await tester.pump();
     expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
-    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [55, 57]);
-    expect(find.text('Play right hand'), findsOneWidget);
-    await tester.tap(find.text('Right hand'));
-    await tester.pump();
-    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [67, 69]);
-    expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [64]);
+    expect(find.text('Play in game'), findsOneWidget);
     expect(tester.getSize(find.byKey(const ValueKey('song-roll-scroll'))).height, greaterThan(145));
     expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Easy'));
-    await tester.pump();
-    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [55, 57]);
-    await tester.tap(find.text('Both hands'));
+    await tester.tap(find.text('Melody + backing'));
     await tester.pump();
     expect(find.byKey(const ValueKey('roll-note-52')), findsOneWidget);
-    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note).toSet(), {52, 67, 69});
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note).toSet(), {52, 64});
     expect(find.byKey(const ValueKey('song-roll-scroll')), findsOneWidget);
-    await tester.tap(find.text('Play both hands'));
+    await tester.tap(find.text('Play in game'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     final play = tester.widget<SongPlayPage>(find.byType(SongPlayPage));
-    expect(play.song.notes.map((note) => note.note).toSet(), {52, 67, 69});
-    expect(play.song.backing, isEmpty);
-    expect(play.chords, isTrue);
-    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {52, 67});
-    services.midi.feed(NoteEvent(52, 100, on: true));
-    await tester.pump();
-    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {52, 67});
-    services.midi.feed(NoteEvent(67, 100, on: true));
-    await tester.pump();
-    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {69});
+    expect(play.song, same(song));
+    expect(play.song.notes.map((note) => note.note), [64]);
+    expect(play.song.backing.map((note) => note.note), [52]);
+    expect(play.chords, isFalse);
+    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {64});
     expect(play.recordStars, isFalse);
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a beginner line and full right hand can be chosen without a left hand', (tester) async {
+  testWidgets('a separate reviewed score does not replace the game melody', (tester) async {
     usePhone(tester, landscape: true);
     const song = Song(
       'Right hand choices',
@@ -86,10 +73,7 @@ void main() {
     await tester.tap(find.text('Read'));
     await tester.pump();
     expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [60]);
-    expect(find.text('Both hands'), findsNothing);
-    await tester.tap(find.text('Right hand'));
-    await tester.pump();
-    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [64, 67]);
+    expect(find.text('Melody + backing'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -192,7 +176,7 @@ void main() {
         find.descendant(
           of: find.byType(AlertDialog),
           matching: find.textContaining(
-            'Timing and octaves may have been simplified',
+            'same melody and backing notes used in the song games',
           ),
         ),
         findsOneWidget,

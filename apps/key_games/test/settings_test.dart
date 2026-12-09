@@ -1,10 +1,37 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/app/settings.dart';
 import 'package:key_games/input/back_control.dart';
 import 'package:key_games/midi/midi_input.dart';
+import 'package:key_games/songs/song.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// The failure tests exercise SharedPreferences' actual platform boundary.
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+
+class _ControlledStore extends InMemorySharedPreferencesStore {
+  _ControlledStore(super.data) : super.withData();
+
+  final failWrites = <int>{};
+  Completer<bool>? firstWrite;
+  var writes = 0;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key == 'flutter.favoriteSongs') {
+      writes++;
+      if (writes == 1 && firstWrite != null && !await firstWrite!.future) {
+        return false;
+      }
+      if (failWrites.contains(writes)) return false;
+    }
+    return super.setValue(valueType, key, value);
+  }
+}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('a back control survives a round trip through its text form', () {
     const pad = BackControl(ControlKind.note, 9, 36);
     expect(BackControl.parse(pad.encode()), pad);
@@ -51,5 +78,101 @@ void main() {
 
     await again.setBackControl(null);
     expect((await Settings.load()).backControl.value, isNull);
+  });
+
+  test('favorites migrate legacy titles and survive renames without losing the old list', () async {
+    SharedPreferences.setMockInitialValues({
+      'knownSongs': ['  Halo  ', 'Unavailable song'],
+    });
+    final settings = await Settings.load();
+    const original = Song('HALO', [], id: 'halo');
+    expect(settings.isFavorite(original), isTrue);
+    expect(settings.isFavorite(const Song('Else', [], id: 'else')), isFalse);
+
+    await settings.toggleFavorite(original); // Remove migrated favorite.
+    await settings.toggleFavorite(original); // Store its stable ID and title.
+    final reloaded = await Settings.load();
+    expect(reloaded.knownSongs.value, ['  Halo  ', 'Unavailable song']);
+    expect(reloaded.isFavorite(const Song('Renamed', [], id: 'halo')), isTrue);
+    expect(reloaded.isFavorite(const Song('Renamed', [], id: 'new-id', previousTitles: ['Halo'])), isTrue);
+    expect(reloaded.isFavorite(const Song('Unavailable song', [], id: 'later')), isTrue);
+  });
+
+  test('a deliberately empty favorites list is not reset by legacy starter titles', () async {
+    SharedPreferences.setMockInitialValues({'knownSongs': ['Halo']});
+    final settings = await Settings.load();
+    const song = Song('Halo', [], id: 'halo');
+    await settings.toggleFavorite(song);
+    expect(settings.favoriteSongs.value, isEmpty);
+    await settings.setKnownSongs(['Halo', 'Other']);
+    expect(settings.isFavorite(song), isFalse);
+    expect((await Settings.load()).isFavorite(song), isFalse);
+  });
+
+  test('late starter titles migrate before a choice and rapid stars persist in order', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await Settings.load();
+    await settings.setKnownSongs(['Halo']);
+    const halo = Song('Halo', [], id: 'halo');
+    const wonder = Song('Wonder', [], id: 'wonder');
+    expect(settings.isFavorite(halo), isTrue);
+    final first = settings.toggleFavorite(halo);
+    final second = settings.toggleFavorite(wonder);
+    await Future.wait([first, second]);
+    final reloaded = await Settings.load();
+    expect(reloaded.isFavorite(halo), isFalse);
+    expect(reloaded.isFavorite(wonder), isTrue);
+  });
+
+  test('a failed star restores the legacy list and the preferences cache', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = _ControlledStore({'flutter.knownSongs': <String>['Halo']})
+      ..failWrites.add(1);
+    SharedPreferencesStorePlatform.instance = store;
+    final settings = await Settings.load();
+    const wonder = Song('Wonder', [], id: 'wonder');
+    await expectLater(settings.toggleFavorite(wonder), throwsStateError);
+    expect(settings.isFavorite(wonder), isFalse);
+    expect(settings.isFavorite(const Song('Halo', [], id: 'halo')), isTrue);
+    expect((await Settings.load()).isFavorite(wonder), isFalse);
+    await settings.setKnownSongs(['Halo', 'Later']);
+    expect(settings.isFavorite(const Song('Later', [])), isTrue);
+  });
+
+  test('a failed older write does not undo a newer queued favorite', () async {
+    SharedPreferences.setMockInitialValues({});
+    final gate = Completer<bool>();
+    final store = _ControlledStore({})..firstWrite = gate;
+    SharedPreferencesStorePlatform.instance = store;
+    final settings = await Settings.load();
+    const firstSong = Song('First', [], id: 'first');
+    const secondSong = Song('Second', [], id: 'second');
+    final first = settings.toggleFavorite(firstSong);
+    final firstFailed = expectLater(first, throwsStateError);
+    final second = settings.toggleFavorite(secondSong);
+    gate.complete(false);
+    await firstFailed;
+    await second;
+    expect(settings.isFavorite(firstSong), isTrue);
+    expect(settings.isFavorite(secondSong), isTrue);
+    final reloaded = await Settings.load();
+    expect(reloaded.isFavorite(firstSong), isTrue);
+    expect(reloaded.isFavorite(secondSong), isTrue);
+  });
+
+  test('a failed later write restores the most recently saved favorites', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = _ControlledStore({})..failWrites.add(2);
+    SharedPreferencesStorePlatform.instance = store;
+    final settings = await Settings.load();
+    const first = Song('First', [], id: 'first');
+    const second = Song('Second', [], id: 'second');
+    await settings.toggleFavorite(first);
+    await expectLater(settings.toggleFavorite(second), throwsStateError);
+    expect(settings.isFavorite(first), isTrue);
+    expect(settings.isFavorite(second), isFalse);
+    final reloaded = await Settings.load();
+    expect(reloaded.isFavorite(first), isTrue);
+    expect(reloaded.isFavorite(second), isFalse);
   });
 }

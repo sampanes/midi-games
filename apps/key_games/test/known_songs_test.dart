@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:key_games/app/settings.dart';
+import 'package:key_games/input/key_router.dart';
+import 'package:key_games/midi/midi_input.dart';
+import 'package:key_games/songs/song_list_page.dart';
 import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/widgets/piano_strip.dart';
@@ -10,54 +12,68 @@ import 'helpers.dart';
 const demo = Song('Test Song', [SongNote(61, 0, 300), SongNote(64, 300, 300)]);
 
 void main() {
-  testWidgets('featured guide is accessible without changing the saved list',
-      (tester) async {
+  testWidgets('favorites come from the shared song library', (tester) async {
     usePhone(tester, landscape: true);
-    const featured = Song('Example', [SongNote(60, 0, 300)], group: 'Featured');
-    final services = await pumpApp(tester, const KnownSongsPage(songs: [featured]));
-    await services.settings.setKnownSongs(const ['Existing']);
+    const another = Song('Another Song', [SongNote(65, 0, 300)], id: 'another');
+    final services = await pumpApp(tester, const KnownSongsPage(songs: [demo, another]));
+    await services.settings.setKnownSongs(const ['Missing title', 'Test Song']);
     await tester.pump();
-    expect(find.text('Featured: Example'), findsOneWidget);
-    await tester.tap(find.text('Featured: Example'));
+    expect(find.text('Test Song'), findsOneWidget);
+    expect(find.text('Missing title'), findsNothing);
+    expect(services.settings.knownSongs.value, contains('Missing title'));
+
+    await tester.tap(find.text('Browse songs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Another Song'), findsOneWidget);
+    await tester.tap(find.byTooltip('Add Another Song to favorites'));
+    await tester.pump();
+    expect(services.settings.isFavorite(another), isTrue);
+    // The favorite button does not also open the song.
+    expect(find.byType(SongGuidePage), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Another Song'), findsOneWidget);
+    expect(find.text('Test Song'), findsOneWidget);
+    await tester.tap(find.text('Another Song'));
     await tester.pumpAndSettle();
     expect(find.byType(SongGuidePage), findsOneWidget);
-    expect(services.settings.knownSongs.value, ['Existing']);
+    expect(tester.widget<SongGuidePage>(find.byType(SongGuidePage)).song, same(another));
   });
 
-  testWidgets(
-    'practice list distinguishes available songs and keeps additions',
-    (tester) async {
-      usePhone(tester);
-      final services = await pumpApp(
-        tester,
-        const KnownSongsPage(songs: [demo]),
-      );
-      await services.settings.setKnownSongs(const [
-        'Missing One',
-        'Missing Two',
-        'Test Song',
-      ]);
+  testWidgets('black-key navigation can favorite songs without opening them', (tester) async {
+    usePhone(tester, landscape: true);
+    const another = Song('Another Song', [SongNote(65, 0, 300)], id: 'another');
+    final services = await pumpApp(tester, const SongListPage(songs: [demo, another]));
+    await tester.pump(keySettle);
+    Future<void> key(int note) async {
+      services.midi.feed(NoteEvent(note, 100, on: true));
       await tester.pump();
-      expect(find.text('Notes not added yet'), findsNWidgets(2));
-      expect(find.text('Ready to practice'), findsOneWidget);
-      await tester.tap(find.text('Add a song'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'My favorite');
-      await tester.tap(find.text('Add').last);
-      await tester.pumpAndSettle();
-      expect(services.settings.knownSongs.value, contains('My favorite'));
-      expect((await Settings.load()).knownSongs.value, contains('My favorite'));
-      expect(find.text('My favorite'), findsOneWidget);
-      await tester.tap(find.text('Test Song'));
+      services.midi.feed(NoteEvent(note, 0, on: false));
       await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byType(SongGuidePage), findsOneWidget);
-      await tester.tap(find.text('Read'));
-      await tester.pump();
-      expect(find.byKey(const ValueKey('roll-note-61')), findsOneWidget);
-      expect(find.byKey(const ValueKey('song-roll')), findsOneWidget);
-    },
-  );
+    }
+    expect(find.textContaining('F#: favorite'), findsOneWidget);
+    await key(66); // F# favorites the selected first song.
+    expect(services.settings.isFavorite(demo), isTrue);
+    expect(find.byType(SongListPage), findsOneWidget);
+    await key(61); // C# selects the second song.
+    await key(66);
+    expect(services.settings.isFavorite(another), isTrue);
+    await key(70); // A# still opens the selected song.
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(SongListPage), findsNothing);
+  });
+
+  testWidgets('favorite control and achievement stars fit a phone', (tester) async {
+    usePhone(tester);
+    const longTitle = Song('A long song title that needs two lines', [SongNote(60, 0, 300)]);
+    await pumpApp(
+      tester,
+      SongListPage(songs: const [longTitle], starsKey: (_) => 'test-stars'),
+      textScale: 1.3,
+    );
+    expect(find.byTooltip('Add A long song title that needs two lines to favorites'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'guide shows the song in a scrollable roll without a playable keyboard',

@@ -15,7 +15,7 @@ import 'song_list_page.dart';
 import 'song_listen_page.dart';
 import 'song_play_page.dart';
 
-// A personal list can include songs whose note data hasn't been added yet.
+// A practice shortcut into the same library used by the song games.
 class KnownSongsPage extends StatefulWidget {
   const KnownSongsPage({super.key, this.songs});
   final List<Song>? songs;
@@ -42,27 +42,13 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
 
   void _load() {
     AppServices.of(context).songLibrary.songs(rootBundle).then(
-        (songs) {
-          if (mounted) {
-            setState(() {
-              _songs = songs;
-              _error = null;
-            });
-          }
-        },
-        onError: (Object _) {
-          if (mounted) {
-            setState(() => _error = 'Could not load the song library.');
-          }
-        },
+      (songs) {
+        if (mounted) setState(() { _songs = songs; _error = null; });
+      },
+      onError: (Object _) {
+        if (mounted) setState(() => _error = 'Could not load the song library.');
+      },
     );
-  }
-
-  Song? _findSong(String title) {
-    for (final song in _songs ?? const <Song>[]) {
-      if (song.matchesTitle(title)) return song;
-    }
-    return null;
   }
 
   Future<void> _imports() async {
@@ -72,203 +58,89 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
     if (mounted && widget.songs == null) _load();
   }
 
-  Future<void> _add() async {
-    var entered = '';
-    final title = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Add a song'),
-        content: TextField(
-          onChanged: (value) => entered = value,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(labelText: 'Song title'),
-          onSubmitted: (value) => Navigator.pop(context, value),
+  void _browse() {
+    final songs = _songs;
+    if (songs == null) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SongListPage(
+          title: 'Browse songs',
+          levels: false,
+          songs: songs,
+          play: (song) => SongGuidePage(song: song),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, entered),
-            child: const Text('Add'),
-          ),
-        ],
       ),
     );
-    if (!mounted || title == null || title.trim().isEmpty) return;
-    final settings = AppServices.of(context).settings;
-    final clean = title.trim();
-    if (settings.knownSongs.value.any(
-      (s) => s.toLowerCase() == clean.toLowerCase(),
-    )) {
-      return;
-    }
-    await settings.setKnownSongs([...settings.knownSongs.value, clean]);
   }
 
-  Future<void> _remove(String title) async {
-    final settings = AppServices.of(context).settings;
-    await settings.setKnownSongs([
-      for (final s in settings.knownSongs.value)
-        if (s != title) s,
-    ]);
-    if (mounted) {
-      setState(
-        () => _page = min(
-          _page,
-          max(0, (settings.knownSongs.value.length - 1) ~/ 5),
-        ),
-      );
-    }
-  }
-
-  void _open(String title) {
-    if (_songs == null) return;
-    final song = _findSong(title);
-    if (song != null) {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => SongGuidePage(song: song)),
-      );
-      return;
-    }
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: const Text(
-          'Saved to your list. Add this song to your local song library to see its notes.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _remove(title);
-            },
-            child: const Text('Remove'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
+  void _open(Song song) {
+    Navigator.push(context,
+      MaterialPageRoute<void>(builder: (_) => SongGuidePage(song: song)));
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = AppServices.of(context).settings;
-    final practice = (_songs ?? const <Song>[])
-        .where((song) => song.practiceGuide)
-        .toList();
-    final featured = (_songs ?? const <Song>[])
-        .where((song) => song.group == 'Featured')
-        .toList();
-    void openFeatured() {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => featured.length == 1
-              ? SongGuidePage(song: featured.single)
-              : SongListPage(
-                  title: 'Featured songs',
-                  levels: false,
-                  songs: featured,
-                  play: (song) => SongGuidePage(song: song),
-                ),
-        ),
-      );
-    }
-    void openPractice() {
-      Navigator.push(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => SongListPage(
-            title: 'Practice library',
-            levels: false,
-            songs: practice,
-            play: (song) => SongGuidePage(song: song),
-          ),
-        ),
-      );
-    }
-
     return ValueListenableBuilder<List<String>>(
-      valueListenable: settings.knownSongs,
-      builder: (context, titles, _) {
-        final pages = max(1, (titles.length / 5).ceil());
+      valueListenable: settings.favoriteSongs,
+      builder: (context, _, _) {
+        // Resolve favorites through the same library as the games. Unavailable
+        // legacy titles remain stored and reappear if their song is imported.
+        final favorites = (_songs ?? const <Song>[]).where(settings.isFavorite).toList();
+        final pages = max(1, (favorites.length / 5).ceil());
         final page = _page.clamp(0, pages - 1);
-        final visible = titles.skip(page * 5).take(5).toList();
+        final visible = favorites.skip(page * 5).take(5).toList();
         void next() => setState(() => _page = (page + 1) % pages);
         final picks = <int, VoidCallback>{
-          for (var i = 0; i < visible.length; i++)
-            _letters[i]: () => _open(visible[i]),
-          9: _add,
-          if (featured.isNotEmpty) 6: openFeatured,
+          for (var i = 0; i < visible.length; i++) _letters[i]: () => _open(visible[i]),
+          if (_songs != null) 9: _browse,
+          8: _imports,
           if (pages > 1) 11: next,
-          if (practice.isNotEmpty) 8: openPractice,
         };
         return GamePage(
           title: 'My songs',
           picks: picks,
+          favoritePicks: {
+            for (var i = 0; i < visible.length; i++)
+              _letters[i]: () { unawaited(toggleSongFavorite(context, visible[i])); },
+          },
           navigationLabels: {
-            for (var i = 0; i < visible.length; i++) _letters[i]: visible[i],
-            9: 'Add a song',
-            if (featured.isNotEmpty) 6: 'Featured songs',
+            for (var i = 0; i < visible.length; i++) _letters[i]: visible[i].title,
+            if (_songs != null) 9: 'Browse songs',
+            8: 'Song imports',
             if (pages > 1) 11: 'Next page',
-            if (practice.isNotEmpty) 8: 'Practice library',
           },
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Text(
-                'Save songs you want to remember. Open one to follow the keys.',
-                style: TextStyle(fontSize: 18),
-              ),
-              if (featured.isNotEmpty)
-                OutlinedButton.icon(
-                  onPressed: openFeatured,
-                  icon: const Icon(Icons.star_outline_rounded),
-                  label: Text(featured.length == 1
-                      ? 'Featured: ${featured.single.title}'
-                      : 'Featured songs'),
-                ),
-              if (practice.isNotEmpty)
-                OutlinedButton.icon(
-                  onPressed: openPractice,
-                  icon: const Icon(Icons.piano_rounded),
-                  label: const Text('Practice library'),
-                ),
+              const Text('Your favorite songs, ready for the piano.',
+                  style: TextStyle(fontSize: 18)),
               if (_error != null) Text(_error!),
-              if (_songs == null && _error == null)
-                const LinearProgressIndicator(),
+              if (_songs == null && _error == null) const LinearProgressIndicator(),
+              if (_songs != null && favorites.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Star a song in Browse songs to see it here.'),
+                ),
               for (var i = 0; i < visible.length; i++)
                 Card(
                   child: ListTile(
                     leading: Text(pitchClasses[_letters[i]].name),
-                    title: Text(_findSong(visible[i])?.title ?? visible[i]),
-                    subtitle: Text(
-                      _songs == null
-                          ? 'Checking library...'
-                          : _findSong(visible[i]) == null
-                          ? 'Notes not added yet'
-                          : 'Ready to practice',
-                    ),
-                    onTap: _songs == null ? null : () => _open(visible[i]),
+                    title: Text(visible[i].title),
+                    subtitle: const Text('Ready to practice'),
+                    onTap: () => _open(visible[i]),
                     trailing: IconButton(
-                      tooltip: 'Remove ${visible[i]}',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => _remove(visible[i]),
+                      tooltip: 'Remove ${visible[i].title} from favorites',
+                      icon: const Icon(Icons.star_rounded),
+                      onPressed: () { unawaited(toggleSongFavorite(context, visible[i])); },
                     ),
                   ),
                 ),
               FilledButton.icon(
-                onPressed: _add,
-                icon: const Icon(Icons.add),
-                label: const Text('Add a song'),
+                onPressed: _songs == null ? null : _browse,
+                icon: const Icon(Icons.library_music_rounded),
+                label: const Text('Browse songs'),
               ),
               OutlinedButton.icon(
                 onPressed: _imports,
@@ -276,10 +148,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
                 label: const Text('Song imports'),
               ),
               if (pages > 1)
-                TextButton(
-                  onPressed: next,
-                  child: Text('Next page (${page + 1} of $pages)'),
-                ),
+                TextButton(onPressed: next, child: Text('Next page (${page + 1} of $pages)')),
             ],
           ),
         );
@@ -297,18 +166,12 @@ class SongGuidePage extends StatefulWidget {
   State<SongGuidePage> createState() => _SongGuidePageState();
 }
 
-enum _GuideView { easy, right, both }
-
 class _SongGuidePageState extends State<SongGuidePage> {
   bool _watch = true;
-  late _GuideView _view = widget.song.guideBeginner.isNotEmpty
-      ? _GuideView.easy
-      : _GuideView.right;
-
-  bool get _showLeft => _view == _GuideView.both;
+  bool _includeBacking = false;
 
   void _listen(List<SongNote> notes) {
-    final timeScale = _showLeft ? 1.0 : 1.5;
+    const timeScale = 1.5;
     final preview = Song(widget.song.title, [
       for (final note in notes)
         SongNote(
@@ -323,14 +186,12 @@ class _SongGuidePageState extends State<SongGuidePage> {
     );
   }
 
-  void _play(List<SongNote> notes) {
-    final chords = _showLeft;
+  void _play() {
     Navigator.push(
       context,
       MaterialPageRoute<void>(
         builder: (_) => SongPlayPage(
-          song: Song(widget.song.title, notes),
-          chords: chords,
+          song: widget.song,
           recordStars: false,
         ),
       ),
@@ -340,10 +201,11 @@ class _SongGuidePageState extends State<SongGuidePage> {
   @override
   Widget build(BuildContext context) {
     final song = widget.song;
-    final written = song.guideNotes ?? song.notes;
-    final right = _view == _GuideView.easy ? song.guideBeginner : written;
-    final left = _showLeft ? song.guideLeft : const <SongNote>[];
-    final notes = left.isEmpty ? right : ([...right, ...left]..sort((a, b) => a.startMs.compareTo(b.startMs)));
+    final backing = _includeBacking ? song.backing : const <SongNote>[];
+    final notes = backing.isEmpty
+        ? song.notes
+        : ([...song.notes, ...backing]..sort((a, b) => a.startMs.compareTo(b.startMs)));
+    const description = 'These are the same melody and backing notes used in the song games. Backing may include other instruments.';
     return GamePage(
       title: song.title,
       compactHeader: true,
@@ -366,30 +228,27 @@ class _SongGuidePageState extends State<SongGuidePage> {
                         selected: {_watch},
                         onSelectionChanged: (selection) => setState(() => _watch = selection.single),
                       ),
-                      if (song.practiceGuide && (song.guideBeginner.isNotEmpty || song.guideLeft.isNotEmpty))
-                        SegmentedButton<_GuideView>(
+                      if (song.backing.isNotEmpty)
+                        SegmentedButton<bool>(
                           showSelectedIcon: false,
-                          segments: [
-                            if (song.guideBeginner.isNotEmpty)
-                              const ButtonSegment(value: _GuideView.easy, label: Text('Easy')),
-                            const ButtonSegment(value: _GuideView.right, label: Text('Right hand')),
-                            if (song.guideLeft.isNotEmpty)
-                              const ButtonSegment(value: _GuideView.both, label: Text('Both hands')),
+                          segments: const [
+                            ButtonSegment(value: false, label: Text('Melody')),
+                            ButtonSegment(value: true, label: Text('Melody + backing')),
                           ],
-                          selected: {_view},
-                          onSelectionChanged: (selection) => setState(() => _view = selection.single),
+                          selected: {_includeBacking},
+                          onSelectionChanged: (selection) => setState(() => _includeBacking = selection.single),
                         )
-                      else if (song.practiceGuide)
-                        const Text('Right hand'),
+                      else
+                        const Text('Melody'),
                       if (song.practiceGuide && !_watch) TextButton.icon(
                         onPressed: () => _listen(notes),
                         icon: const Icon(Icons.play_arrow_rounded),
-                        label: Text(_showLeft ? 'Hear both hands' : 'Hear it slowly'),
+                        label: const Text('Hear it slowly'),
                       ),
                       if (song.practiceGuide && !_watch) FilledButton.tonalIcon(
-                        onPressed: () => _play(notes),
+                        onPressed: _play,
                         icon: const Icon(Icons.piano_rounded),
-                        label: Text(_showLeft ? 'Play both hands' : 'Play right hand'),
+                        label: const Text('Play in game'),
                       ),
                       if (_watch)
                         IconButton(
@@ -399,25 +258,24 @@ class _SongGuidePageState extends State<SongGuidePage> {
                             context: context,
                             builder: (context) => AlertDialog(
                               title: const Text('About these notes'),
-                              content: Text(song.guideDescription ??
-                                  'Extracted single-note line. Timing and octaves may have been simplified.'),
+                              content: Text(description),
                               actions: [
                                 TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
                               ],
                             ),
                           ),
                         ),
-                      if (_watch && _showLeft)
-                        const _HandLegend(),
+                      if (_includeBacking)
+                        const _PartsLegend(),
                     ],
                   ),
                 Expanded(
                   child: _watch
-                      ? FallingSongView(key: ValueKey('falling-${_view.name}'), notes: notes, left: left.toSet())
+                      ? FallingSongView(key: ValueKey('falling-$_includeBacking'), notes: notes, left: backing.toSet())
                       : PianoRoll(
                           notes: notes,
-                          left: left.toSet(),
-                          description: song.guideDescription ?? 'Extracted single-note line. Timing and octaves may have been simplified.',
+                          left: backing.toSet(),
+                          description: description,
                         ),
                 ),
               ],
@@ -426,26 +284,26 @@ class _SongGuidePageState extends State<SongGuidePage> {
   }
 }
 
-// The left hand uses one consistent color; the right hand follows the
-// existing note colors. Keep the explanation outside the falling notes.
-class _HandLegend extends StatelessWidget {
-  const _HandLegend();
+// Backing may include instruments other than piano. Keep the explanation
+// outside the falling notes, without calling the band a left hand.
+class _PartsLegend extends StatelessWidget {
+  const _PartsLegend();
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Left hand is turquoise. Right hand uses note colors.',
+    label: 'Backing is turquoise. Melody uses note colors.',
     child: ExcludeSemantics(
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           const Icon(Icons.circle, size: 10, color: _leftHandColor),
           const SizedBox(width: 4),
-          const Text('Left', style: TextStyle(fontSize: 12)),
+          const Text('Backing', style: TextStyle(fontSize: 12)),
           const SizedBox(width: 10),
           for (final color in [Color(0xFFFF3B3B), Color(0xFF3DDC4A), Color(0xFF8A4DFF)])
             Icon(Icons.circle, size: 8, color: color),
           const SizedBox(width: 4),
-          const Text('Right', style: TextStyle(fontSize: 12)),
+          const Text('Melody', style: TextStyle(fontSize: 12)),
         ],
       ),
     ),

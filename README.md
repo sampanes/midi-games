@@ -179,40 +179,36 @@ synth on program 0.
 
 ## My songs: watch or read the notes
 
-Open **Songs > My songs** and choose a song. **Watch** shows notes falling onto
-a visual piano. Press play to hear the notes and watch them land; pause, seek,
+Open **Songs > My songs** to see favorite songs from the same library used by
+the song games. Star a song in a game picker or choose **Browse songs** here;
+the star beside the song toggles the favorite. With a MIDI keyboard, use
+C#/Db to highlight a song and F# to toggle its star. Existing saved titles are
+preserved; matching library songs carry over as favorites.
+
+Choose a favorite to practice. **Watch** shows the game's melody falling onto a
+visual piano. Press play to hear the notes and watch them land; pause, seek,
 restart, mute, or slow playback to follow along on a real piano. The visual
-piano does not need to be touched. For two-hand arrangements, turquoise marks
-the left hand and the other colors mark the right. The view follows notes that
-move outside a wide keyboard, and can also be swiped sideways.
+piano does not need to be touched. **Melody + backing** includes the game's
+backing notes, in turquoise; backing may contain instruments besides piano. The
+view follows notes outside a wide keyboard and can also be swiped sideways.
 
 Choose **Read** for a scrollable roll, read from top to bottom:
 columns are keys, bars are notes, and bar length shows how long to hold a note.
 The fixed white and black key guide includes the unused keys between notes, so
 the familiar groups of two and three black keys stay visible.
 Scroll vertically through the whole piece and sideways when there are more keys
-than fit on the screen. The key names stay visible at the top. A roll made from
-an original MIDI part can show simultaneous notes; older extracted song files
-provide a simplified single-note line instead. Neither requires a MIDI keyboard.
+than fit on the screen. The key names stay visible at the top. Melody and
+backing can show simultaneous notes; the game's melody may be a simplified or
+shortened version of the source MIDI. Neither view requires a MIDI keyboard.
 The guide opens near the first note. Use the minus and plus buttons to fit more
-time on screen or spread the notes out; the information button describes the
-source of the arrangement. Time markings are minutes and seconds.
+time on screen or spread the notes out. Time markings are minutes and seconds.
+Watch and Read use the same melody and backing data as the games; separately
+stored reviewed score guides are retained but do not replace the game's notes.
 
-**My songs > Practice library** shows reviewed excerpts when the local build
-includes them. Choose **Easy** when a beginner part is available, or **Right
-hand** for the full written part. In **Read**, pick **Hear it slowly** or
-**Play right hand**. For tunes with a left-hand part, choose **Both hands** to
-see the full arrangement. **Hear both hands** plays it at the written tempo.
-**Play both hands** waits for the keys that start together before moving on.
-
-A title marked **Notes not added yet** is just a reminder. The app does not
-download music. Add a MIDI with the local song editor and local build workflow
-below. To retain a polyphonic original MIDI part for the guide, use
-`scripts/build-song-roll.py` to create a `.roll` file alongside its song JSON.
-Run `python scripts/build-song-roll.py --help` for the track and channel options.
-For hand-edited practice recipes, `scripts/build-practice-guides.py` stages
-right-hand lines, optional bass, or both written parts from named source tracks.
-Run it with `--help` for the staging and optional game-asset arguments.
+The app does not download music. Add a MIDI with the local song editor and
+local build workflow below. `scripts/build-song-roll.py` and
+`scripts/build-practice-guides.py` can preserve reviewed source arrangements
+for later work.
 Private song files are bundled only in local builds, not committed or included
 in GitHub release builds.
 

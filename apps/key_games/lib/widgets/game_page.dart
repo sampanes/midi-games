@@ -34,6 +34,7 @@ class GamePage extends StatefulWidget {
     this.overlays = const [],
     this.picks = const {},
     this.navigationLabels = const {},
+    this.favoritePicks = const {},
     this.onNote,
   });
 
@@ -56,6 +57,8 @@ class GamePage extends StatefulWidget {
   final Map<int, VoidCallback> picks;
   // Labels for choices that can be reached with C# and A#.
   final Map<int, String> navigationLabels;
+  // Optional F# action for the item currently selected by C#/A# navigation.
+  final Map<int, VoidCallback> favoritePicks;
   final void Function(NoteEvent event)? onNote;
 
   @override
@@ -81,6 +84,8 @@ class _GamePageState extends State<GamePage> {
           if (selected != null)
             1: () => setState(() => _selected = (_selected + 1) % keys.length),
           if (selected != null) 10: () => widget.picks[selected]!(),
+          if (selected != null && widget.favoritePicks.containsKey(selected))
+            6: widget.favoritePicks[selected]!,
         },
         onNote: widget.onNote,
         child: Stack(
@@ -126,7 +131,9 @@ class _GamePageState extends State<GamePage> {
                         vertical: 4 * scale,
                       ),
                       child: Text(
-                        'C#/Db: next  |  A#/Bb: select  |  Selected: ${labels[selected]}',
+                        'C#/Db: next  |  A#/Bb: select'
+                        '${widget.favoritePicks.containsKey(selected) ? '  |  F#: favorite' : ''}'
+                        '  |  Selected: ${labels[selected]}',
                         key: const ValueKey('navigation-hint'),
                         textAlign: TextAlign.center,
                         maxLines: 2,

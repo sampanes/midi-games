@@ -10,6 +10,7 @@
 // Every song opened from here knows the song after it (see song_queue.dart),
 // so its end offers "Next song".
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,20 @@ import '../widgets/key_badge.dart';
 import 'song.dart';
 import 'song_play_page.dart';
 import 'song_queue.dart';
+
+// The same action is used by the game picker and the practice favorites.
+Future<void> toggleSongFavorite(BuildContext context, Song song) async {
+  final settings = AppServices.of(context).settings;
+  try {
+    await settings.toggleFavorite(song);
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+        content: Text('Could not save favorite. Please try again.'),
+      ));
+    }
+  }
+}
 
 class SongListPage extends StatefulWidget {
   const SongListPage({
@@ -151,6 +166,17 @@ class _SongListPageState extends State<SongListPage> {
     };
   }
 
+  // F# toggles the C#/A#-selected song without opening it. Groups and the
+  // next-page card are not songs and have no favorite action.
+  Map<int, VoidCallback> get _favoritePicks {
+    if (_picksGroup) return const {};
+    final items = _pageItems.toList();
+    return {
+      for (var i = 0; i < items.length; i++)
+        _letters[i]: () { unawaited(toggleSongFavorite(context, _all[items[i]])); },
+    };
+  }
+
   void _openGroup(String group, {String? autoOpen}) {
     Navigator.push(
       context,
@@ -204,6 +230,7 @@ class _SongListPageState extends State<SongListPage> {
           '${widget.group ?? (widget.levels ? widget.difficulty.label : 'All songs')}',
       headerPadding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
       picks: _picks,
+      favoritePicks: _favoritePicks,
       navigationLabels: {
         for (var i = 0; i < _pageItems.length; i++)
           _letters[i]: _picksGroup ? _groups[_pageItems.elementAt(i)] : _all[_pageItems.elementAt(i)].title,
@@ -233,7 +260,7 @@ class _SongListPageState extends State<SongListPage> {
       // Cards grow with the screen like the header does.
       gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 360 * scale,
-        mainAxisExtent: 124 * scale,
+        mainAxisExtent: (124 + max(0.0, MediaQuery.textScalerOf(context).scale(1) - 1) * 70) * scale,
         mainAxisSpacing: 12 * scale,
         crossAxisSpacing: 12 * scale,
       ),
@@ -303,47 +330,84 @@ class _SongCard extends StatelessWidget {
                     child: Text(song.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 18 * s, fontWeight: FontWeight.w800)),
+                        style: TextStyle(fontSize: 16 * s, fontWeight: FontWeight.w800)),
                   ),
-                  if (stars != null) ...[
-                    SizedBox(width: 8 * s),
-                    for (var i = 0; i < songStars; i++)
-                      Icon(Icons.star_rounded,
-                          size: 20 * s,
-                          color: i < stars! ? AppColors.starGold : Colors.white12),
-                  ],
                 ],
               ),
-              Row(
-                children: [
-                  // As many dots as fit; narrow cards (phones) cut the rest.
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const NeverScrollableScrollPhysics(),
-                      child: Row(
-                        children: [
-                          for (final n in song.notes.take(min(8, song.notes.length)))
-                            Padding(
-                              padding: EdgeInsets.only(right: 5 * s),
-                              child: CircleAvatar(
-                                radius: 9 * s,
-                                backgroundColor: noteColor(n.note),
+              LayoutBuilder(builder: (context, constraints) {
+                final showCount = constraints.maxWidth >= (stars == null ? 215 : 268) * s;
+                return Row(
+                  children: [
+                    // Keep achievement stars separate from the favorite star,
+                    // and leave room for the song title above them.
+                    if (stars != null) ...[
+                      for (var i = 0; i < songStars; i++)
+                        Icon(Icons.star_rounded,
+                            size: 16 * s,
+                            color: i < stars! ? AppColors.starGold : Colors.white12),
+                      SizedBox(width: 5 * s),
+                    ],
+                    // As many dots as fit; narrow cards cut the rest.
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Row(
+                          children: [
+                            for (final n in song.notes.take(min(8, song.notes.length)))
+                              Padding(
+                                padding: EdgeInsets.only(right: 5 * s),
+                                child: CircleAvatar(
+                                  radius: 9 * s,
+                                  backgroundColor: noteColor(n.note),
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(width: 8 * s),
-                  Text('${song.notes.length} notes',
-                      style: TextStyle(fontSize: 14 * s, color: Colors.white54)),
-                ],
-              ),
+                    if (showCount) ...[
+                      SizedBox(width: 8 * s),
+                      Text('${song.notes.length} notes',
+                          style: TextStyle(fontSize: 14 * s, color: Colors.white54)),
+                    ],
+                    SizedBox(width: 4 * s),
+                    _FavoriteButton(song: song),
+                  ],
+                );
+              }),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+// A favorite is separate from the up-to-three achievement stars beside it.
+class _FavoriteButton extends StatelessWidget {
+  const _FavoriteButton({required this.song});
+  final Song song;
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = AppServices.of(context).settings;
+    return ValueListenableBuilder<List<String>>(
+      valueListenable: settings.favoriteSongs,
+      builder: (context, _, _) {
+        final selected = settings.isFavorite(song);
+        return IconButton(
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+          padding: EdgeInsets.zero,
+          tooltip: selected
+              ? 'Remove ${song.title} from favorites'
+              : 'Add ${song.title} to favorites',
+          onPressed: () { unawaited(toggleSongFavorite(context, song)); },
+          icon: Icon(selected ? Icons.star_rounded : Icons.star_border_rounded,
+              color: selected ? AppColors.starGold : Colors.white70),
+        );
+      },
     );
   }
 }

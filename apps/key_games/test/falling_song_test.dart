@@ -46,7 +46,7 @@ void main() {
       SongNote(64, 500, 500),
     ]);
     await pumpApp(tester, const SongGuidePage(song: song), synth: synth);
-    expect(find.bySemanticsLabel('Left hand is turquoise. Right hand uses note colors.'), findsNothing);
+    expect(find.bySemanticsLabel('Backing is turquoise. Melody uses note colors.'), findsNothing);
     expect(find.byKey(const ValueKey('falling-piano')), findsOneWidget);
     expect(find.byType(FallingSongView), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -100,6 +100,7 @@ void main() {
     usePhone(tester, landscape: true);
     final synth = _PreviewSynth();
     const song = Song('Choices', [SongNote(60, 0, 3000)],
+      backing: [SongNote(48, 0, 3000)],
       practiceGuide: true,
       guideBeginner: [SongNote(60, 0, 3000)],
       guideNotes: [SongNote(64, 0, 3000)],
@@ -110,15 +111,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 2100));
     expect(synth.preview.active.values, contains(60));
-    await tester.tap(find.text('Both hands'));
+    await tester.tap(find.text('Melody + backing'));
     await tester.pump();
-    expect(find.bySemanticsLabel('Left hand is turquoise. Right hand uses note colors.'), findsOneWidget);
+    expect(find.bySemanticsLabel('Backing is turquoise. Melody uses note colors.'), findsOneWidget);
     expect(synth.preview.active, isEmpty);
     expect(find.byTooltip('Play'), findsOneWidget);
     await tester.tap(find.byTooltip('Play'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 2100));
-    expect(synth.preview.active.values.toSet(), {48, 64});
+    expect(synth.preview.active.values.toSet(), {48, 60});
     await tester.tap(find.text('Read'));
     await tester.pump();
     expect(synth.preview.active, isEmpty);

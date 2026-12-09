@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../input/back_control.dart';
 import '../ocarina/ocarina.dart';
+import '../songs/song.dart';
 
 // How a key sounds: struck and fading like a toy piano, or the plain steady
 // tone the app started with.
@@ -66,7 +67,11 @@ class Settings {
           OcarinaHoles.values, _prefs.getString(_ocarinaHolesKey),
         )),
         lastGame = ValueNotifier(_readLast(_prefs)),
-        knownSongs = ValueNotifier(_prefs.getStringList(_knownSongsKey) ?? const []);
+        knownSongs = ValueNotifier(_prefs.getStringList(_knownSongsKey) ?? const []),
+        favoriteSongs = ValueNotifier(_readFavorites(_prefs)),
+        _favoritesChosen = _prefs.containsKey(_favoritesKey),
+        _savedFavorites = _readFavorites(_prefs),
+        _savedFavoritesChosen = _prefs.containsKey(_favoritesKey);
 
   static Future<Settings> load() async => Settings._(await SharedPreferences.getInstance());
 
@@ -75,6 +80,7 @@ class Settings {
   static const _bandKey = 'bandLevel';
   static const _lastKey = 'last';
   static const _knownSongsKey = 'knownSongs';
+  static const _favoritesKey = 'favoriteSongs';
   static const _ocarinaKeyboardKey = 'ocarinaKeyboard';
   static const _ocarinaHolesKey = 'ocarinaHoles';
 
@@ -85,6 +91,16 @@ class Settings {
   }
 
   final SharedPreferences _prefs;
+
+  static String _titleRef(String title) => 'title:${title.trim().toLowerCase()}';
+  static String _idRef(String id) => 'id:${id.trim().toLowerCase()}';
+
+  // Before favorites are first changed, older saved titles act as candidates.
+  // Only matches in the song library are shown; missing titles remain intact.
+  static List<String> _readFavorites(SharedPreferences prefs) => List.unmodifiable(
+    prefs.getStringList(_favoritesKey) ??
+        (prefs.getStringList(_knownSongsKey) ?? const []).map(_titleRef),
+  );
 
   // The pad or button that goes back; null until one is picked in Settings.
   final ValueNotifier<BackControl?> backControl;
@@ -144,6 +160,83 @@ class Settings {
     final copy = List<String>.unmodifiable(titles);
     await _prefs.setStringList(_knownSongsKey, copy);
     knownSongs.value = copy;
+    // Initial starter titles may be loaded after Settings.load(). Once the
+    // player has changed a favorite, the new list is authoritative instead.
+    if (!_favoritesChosen) {
+      favoriteSongs.value = List.unmodifiable(copy.map(_titleRef));
+      _savedFavorites = favoriteSongs.value;
+    }
+  }
+
+  // Favorite references are independent of the old personal-title list. New
+  // entries include both ID and title, so imports and renames keep the star.
+  final ValueNotifier<List<String>> favoriteSongs;
+  bool _favoritesChosen;
+  List<String> _savedFavorites;
+  bool _savedFavoritesChosen;
+  int _favoriteRevision = 0;
+  Future<void> _favoriteWrites = Future.value();
+
+  bool _favoriteMatches(Song song, String reference) {
+    if (reference.startsWith('id:')) {
+      final id = song.id;
+      return id != null && _idRef(id) == reference;
+    }
+    if (reference.startsWith('title:')) {
+      return song.matchesTitle(reference.substring('title:'.length));
+    }
+    return false;
+  }
+
+  bool isFavorite(Song song) => favoriteSongs.value.any(
+    (reference) => _favoriteMatches(song, reference),
+  );
+
+  Future<void> toggleFavorite(Song song) {
+    final wasFavorite = isFavorite(song);
+    final next = <String>[
+      for (final reference in favoriteSongs.value)
+        if (!_favoriteMatches(song, reference)) reference,
+      if (!wasFavorite && song.id != null) _idRef(song.id!),
+      if (!wasFavorite) _titleRef(song.title),
+    ];
+    _favoritesChosen = true;
+    final copy = List<String>.unmodifiable(next);
+    favoriteSongs.value = copy;
+    final revision = ++_favoriteRevision;
+    // Serialize persistence so rapid changes cannot overwrite newer choices.
+    final write = _favoriteWrites.then((_) async {
+      try {
+        final saved = await _prefs.setStringList(_favoritesKey, copy);
+        if (!saved) throw StateError('Could not save favorites.');
+        _savedFavorites = copy;
+        _savedFavoritesChosen = true;
+      } catch (_) {
+        // SharedPreferences updates its in-memory cache before asking the
+        // platform to write. Restore the last saved value there too. A newer
+        // queued change still runs afterward and can succeed independently.
+        try {
+          if (_savedFavoritesChosen) {
+            await _prefs.setStringList(_favoritesKey, _savedFavorites);
+          } else {
+            await _prefs.remove(_favoritesKey);
+          }
+        } catch (_) {
+          // Preserve the original error; the cache is still restored by the
+          // SharedPreferences setter before the platform call.
+        }
+        if (revision == _favoriteRevision) {
+          if (!_savedFavoritesChosen) {
+            _savedFavorites = List.unmodifiable(knownSongs.value.map(_titleRef));
+          }
+          _favoritesChosen = _savedFavoritesChosen;
+          favoriteSongs.value = _savedFavorites;
+        }
+        rethrow;
+      }
+    });
+    _favoriteWrites = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return write;
   }
 
   // Best score so far for [game] (for example "rush.easy"); 0 when none.

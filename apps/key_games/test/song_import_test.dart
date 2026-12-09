@@ -83,6 +83,25 @@ String _packJson(List<Map<String, Object>> entries, {int version = 1}) =>
     });
 
 void main() {
+  test('a favorite follows an updated shared song and its new notes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await Settings.load();
+    final library = SongLibrary();
+    final asset = _BundledSong();
+    final original = (await library.songs(asset)).single;
+    await settings.toggleFavorite(original);
+
+    await library.importPack(
+      SongPack.decode(_packJson([_entry('familiar', 'Renamed tune', pitch: 67)])),
+      asset,
+    );
+    final updated = (await library.songs(asset)).single;
+    expect(settings.isFavorite(updated), isTrue);
+    expect(updated.title, 'Renamed tune');
+    expect(updated.notes.single.note, 67);
+    expect((await Settings.load()).isFavorite(updated), isTrue);
+  });
+
   test('replacement, a new song and undo survive library restarts', () async {
     final folder = await Directory.systemTemp.createTemp('key-games-import-');
     addTearDown(() => folder.delete(recursive: true));
