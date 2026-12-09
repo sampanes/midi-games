@@ -5,7 +5,7 @@
 import 'package:flutter/material.dart';
 
 const appName = 'Key Games';
-const appVersion = '0.4.9';
+const appVersion = '0.4.10';
 
 void showAbout(BuildContext context) {
   showLicensePage(

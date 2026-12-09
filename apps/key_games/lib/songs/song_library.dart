@@ -77,7 +77,32 @@ class SongLibrary {
       _bundles.putIfAbsent(bundle, () => loadSongs(bundle));
 
   List<Song> _merge(List<Song> bundled, Map<String, PackedSong> imported) {
-    final songs = imported.values.map((entry) => entry.song).toList();
+    final songs = imported.values.map((entry) {
+      final song = entry.song;
+      // A bundled rename can update the display of an older imported copy
+      // without replacing its independently edited music or stored history.
+      final renamed = bundled.where((candidate) =>
+          candidate.id == song.id &&
+          candidate.title != song.title &&
+          candidate.previousTitles.any((title) =>
+              title.trim().toLowerCase() == song.title.trim().toLowerCase())).firstOrNull;
+      if (renamed == null) return song;
+      return Song(
+        renamed.title,
+        song.notes,
+        id: song.id,
+        previousTitles: {...song.previousTitles, song.title, ...renamed.previousTitles}.toList(),
+        group: song.group,
+        backing: song.backing,
+        guideNotes: song.guideNotes,
+        guideDescription: song.guideDescription,
+        guideLeft: song.guideLeft,
+        guideBeginner: song.guideBeginner,
+        practiceGuide: song.practiceGuide,
+        practiceNotice: song.practiceNotice,
+        endMs: song.endMs,
+      );
+    }).toList();
     final titles = {
       for (final song in songs)
         for (final title in [song.title, ...song.previousTitles])

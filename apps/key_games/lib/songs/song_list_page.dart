@@ -51,6 +51,7 @@ class SongListPage extends StatefulWidget {
     this.starsKey,
     this.onOpen,
     this.autoOpen,
+    this.hideDisconnectedKeyboard = false,
   });
 
   final Difficulty difficulty;
@@ -77,6 +78,7 @@ class SongListPage extends StatefulWidget {
   // The title of a song to open straight away, once the songs are loaded
   // (the home menu's "again" button); Back from it lands on this list.
   final String? autoOpen;
+  final bool hideDisconnectedKeyboard;
 
   @override
   State<SongListPage> createState() => _SongListPageState();
@@ -191,6 +193,7 @@ class _SongListPageState extends State<SongListPage> {
           starsKey: widget.starsKey,
           onOpen: widget.onOpen,
           autoOpen: autoOpen,
+          hideDisconnectedKeyboard: widget.hideDisconnectedKeyboard,
         ),
       ),
     ).then((_) => _refresh());
@@ -226,6 +229,7 @@ class _SongListPageState extends State<SongListPage> {
   @override
   Widget build(BuildContext context) {
     return GamePage(
+      hideDisconnectedKeyboard: widget.hideDisconnectedKeyboard,
       title: '${widget.title}: '
           '${widget.group ?? (widget.levels ? widget.difficulty.label : 'All songs')}',
       headerPadding: const EdgeInsets.fromLTRB(8, 8, 16, 8),

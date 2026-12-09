@@ -10,7 +10,7 @@
 // Songs: real tunes, read as they go by. Arcade: against the clock.
 //
 // Two header buttons follow the tiles. Again, once a game has been played,
-// has the next letter and opens the game played last at its level (a song
+// opens the game played last at its level (a song
 // game straight into its song). Settings is on a black key, F#, the same
 // one whether or not there is a game to play again, where a small child
 // picking letters does not land on it. The line under the tiles says what
@@ -18,6 +18,7 @@
 // back meanwhile), where to pick one.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app/services.dart';
 import 'app/settings.dart';
@@ -71,6 +72,8 @@ class _Game {
 
 // The key that opens Settings from the home menu: F#.
 const settingsLetter = 6;
+// All seven white keys open tiles; D# reopens the last game.
+const againLetter = 3;
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -249,8 +252,9 @@ class HomePage extends StatelessWidget {
     String subtitle,
     IconData icon,
     List<Color> colors,
-    List<MenuItem> games,
-  ) {
+    List<MenuItem> games, {
+    bool hideDisconnectedKeyboard = false,
+  }) {
     return MenuItem(
       title: title,
       subtitle: subtitle,
@@ -258,7 +262,7 @@ class HomePage extends StatelessWidget {
       colors: colors,
       onPick: games.length == 1
           ? games.single.onPick
-          : (context) => _go(context, MenuPage(title: title, items: games)),
+          : (context) => _go(context, MenuPage(title: title, items: games, hideDisconnectedKeyboard: hideDisconnectedKeyboard)),
     );
   }
 
@@ -281,13 +285,6 @@ class HomePage extends StatelessWidget {
           [
             tile('steps'), tile('highway'), tile('box'),
             MenuItem(
-              title: 'My songs',
-              subtitle: 'Remember songs and follow the keys',
-              icon: Icons.library_music_rounded,
-              colors: const [Color(0xFF8A4DFF), Color(0xFF2FA8FF)],
-              onPick: (context) => _go(context, const KnownSongsPage()),
-            ),
-            MenuItem(
               title: ocarina.title,
               subtitle: ocarina.subtitle,
               icon: ocarina.icon,
@@ -298,6 +295,23 @@ class HomePage extends StatelessWidget {
       _category('Arcade', 'Fast games against the clock', Icons.sports_esports,
           const [Color(0xFFFFD84A), Color(0xFFFF3B3B)], [tile('rush'), tile('runner')]),
       tile('free'),
+      _category('IRL instruments', 'Practice on real instruments', Icons.piano_rounded,
+          const [Color(0xFF2FA8FF), Color(0xFF22C9A0)], [
+            MenuItem(
+              title: 'Piano songs',
+              subtitle: 'Follow songs on a real piano',
+              icon: Icons.piano_rounded,
+              colors: const [Color(0xFF8A4DFF), Color(0xFF2FA8FF)],
+              onPick: (context) => _go(context, const KnownSongsPage()),
+            ),
+            MenuItem(
+              title: 'Ocarina',
+              subtitle: 'See how to play songs',
+              icon: Icons.air_rounded,
+              colors: ocarinaColors,
+              onPick: (context) => _go(context, const OcarinaIrlMenu()),
+            ),
+          ], hideDisconnectedKeyboard: true),
     ];
     final settingsItem = MenuItem(
       title: 'Settings',
@@ -308,8 +322,7 @@ class HomePage extends StatelessWidget {
       letter: settingsLetter,
     );
     final settingsName = pitchClasses[settingsLetter].name;
-    // Again takes the letter after the tiles.
-    final againName = pitchClasses[menuLetters[tiles.length]].name;
+    final againName = pitchClasses[againLetter].name;
 
     return ListenableBuilder(
       listenable: Listenable.merge([settings.backControl, settings.lastGame]),
@@ -318,13 +331,13 @@ class HomePage extends StatelessWidget {
         final lastGame = last == null ? null : games[last.game];
         final lastLevel =
             Difficulty.values[(last?.level ?? 0).clamp(0, Difficulty.values.length - 1)];
-        return MenuPage(
+        Widget menu(String? songTitle) => MenuPage(
           title: 'Key Games',
           footer: [
             if (lastGame == null)
               'Press a letter on the keyboard to pick.'
             else
-              '$againName plays ${last!.song ?? lastGame.title} again.',
+              '$againName plays ${songTitle ?? lastGame.title} again.',
             if (settings.backControl.value == null)
               'Any pad goes back; $settingsName (Settings) picks just one.',
           ].join(' '),
@@ -334,12 +347,25 @@ class HomePage extends StatelessWidget {
             if (lastGame != null)
               MenuItem(
                 title: 'Again',
-                subtitle: last!.song ?? lastGame.title,
+                subtitle: songTitle ?? lastGame.title,
                 icon: Icons.replay_rounded,
                 colors: lastGame.colors,
-                onPick: (context) => _go(context, lastGame.open(lastLevel, last.song)),
+                letter: againLetter,
+                onPick: (context) => _go(context, lastGame.open(lastLevel, last!.song)),
               ),
           ],
+        );
+        final savedTitle = last?.song;
+        if (savedTitle == null || lastGame == null) return menu(null);
+        return FutureBuilder<List<Song>>(
+          future: AppServices.of(context).songLibrary.songs(rootBundle),
+          builder: (context, snapshot) {
+            final songs = snapshot.data;
+            final title = songs == null
+                ? null
+                : songs.where((song) => song.matchesTitle(savedTitle)).firstOrNull?.title ?? savedTitle;
+            return menu(title);
+          },
         );
       },
     );

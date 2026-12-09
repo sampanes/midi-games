@@ -58,6 +58,7 @@ class MenuPage extends StatelessWidget {
     required this.items,
     this.actions = const [],
     this.footer,
+    this.hideDisconnectedKeyboard = false,
   });
 
   final String title;
@@ -70,6 +71,7 @@ class MenuPage extends StatelessWidget {
   // A line under the tiles. By default the home menu says how to pick and
   // the other menus say nothing.
   final String? footer;
+  final bool hideDisconnectedKeyboard;
 
   // The letter of each header button: its own, or the next white one after
   // the tiles and the buttons before it.
@@ -87,6 +89,7 @@ class MenuPage extends StatelessWidget {
     final hint = footer ??
         (hasPageBelow(context) ? null : 'Press a letter on the keyboard to pick.');
     return GamePage(
+      hideDisconnectedKeyboard: hideDisconnectedKeyboard,
       headerPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       header: [
         Expanded(

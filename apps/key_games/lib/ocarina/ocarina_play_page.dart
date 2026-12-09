@@ -17,11 +17,12 @@ import 'ocarina.dart';
 typedef _Key = ({int note, int? channel});
 
 class OcarinaPlayPage extends StatefulWidget {
-  const OcarinaPlayPage({super.key, this.song, this.combo = false});
+  const OcarinaPlayPage({super.key, this.song, this.combo = false, this.irl = false});
 
   // The melody in sounding alto C pitches.
   final Song? song;
   final bool combo;
+  final bool irl;
 
   @override
   State<OcarinaPlayPage> createState() => _OcarinaPlayPageState();
@@ -346,10 +347,11 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
     };
     return GamePage(
       title: widget.song?.title ?? 'Play ocarina',
+      hideDisconnectedKeyboard: widget.irl,
       compactHeader: true,
       picks: {if (next != null) nextSongPc: () => next.openNext(context)},
       navigationLabels: {if (next != null) nextSongPc: 'Next combo'},
-      onNote: _onMidi,
+      onNote: widget.irl ? null : _onMidi,
       body: LayoutBuilder(
         builder: (context, constraints) {
           if (_lesson && _overview) {
@@ -441,28 +443,30 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
         },
       ),
       footer: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
-          child: Text(
-            keyboardHint,
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13 * scale, color: Colors.white70),
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(8 * scale, 0, 8 * scale, 8 * scale),
-          child: SizedBox(
-            height: pianoStripHeight(context, design: 92, share: .20),
-            child: PianoStrip(
-              base: ocarinaLow,
-              span: (low: ocarinaLow, high: ocarinaHigh),
-              targetNote: _target,
-              held: {for (final key in _held.keys) key.note},
-              onNoteOn: (note) => _press((note: note, channel: null), 100),
-              onNoteOff: (note) => _release((note: note, channel: null)),
+        if (!widget.irl) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+            child: Text(
+              keyboardHint,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13 * scale, color: Colors.white70),
             ),
           ),
-        ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(8 * scale, 0, 8 * scale, 8 * scale),
+            child: SizedBox(
+              height: pianoStripHeight(context, design: 92, share: .20),
+              child: PianoStrip(
+                base: ocarinaLow,
+                span: (low: ocarinaLow, high: ocarinaHigh),
+                targetNote: _target,
+                held: {for (final key in _held.keys) key.note},
+                onNoteOn: (note) => _press((note: note, channel: null), 100),
+                onNoteOff: (note) => _release((note: note, channel: null)),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -15,7 +15,6 @@ import 'falling_song_view.dart';
 import 'song_import_page.dart';
 import 'song_list_page.dart';
 import 'song_listen_page.dart';
-import 'song_play_page.dart';
 
 // A practice shortcut into the same library used by the song games.
 class KnownSongsPage extends StatefulWidget {
@@ -67,6 +66,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
       context,
       MaterialPageRoute<void>(
         builder: (_) => SongListPage(
+          hideDisconnectedKeyboard: true,
           title: 'Browse songs',
           levels: false,
           songs: songs,
@@ -101,6 +101,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
           if (pages > 1) 11: next,
         };
         return GamePage(
+          hideDisconnectedKeyboard: true,
           title: 'My songs',
           picks: picks,
           favoritePicks: {
@@ -237,20 +238,7 @@ class _SongGuidePageState extends State<SongGuidePage> with WidgetsBindingObserv
     ]);
     Navigator.push(
       context,
-      MaterialPageRoute<void>(builder: (_) => SongListenPage(song: preview)),
-    );
-  }
-
-  void _play() {
-    _releaseMidi();
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => SongPlayPage(
-          song: widget.song,
-          recordStars: false,
-        ),
-      ),
+      MaterialPageRoute<void>(builder: (_) => SongListenPage(song: preview, hideDisconnectedKeyboard: true)),
     );
   }
 
@@ -265,6 +253,7 @@ class _SongGuidePageState extends State<SongGuidePage> with WidgetsBindingObserv
     final notice = song.practiceNotice;
     final description = notice == null ? baseDescription : '$baseDescription\n\n$notice';
     return GamePage(
+      hideDisconnectedKeyboard: true,
       title: song.title,
       onNote: _onMidi,
       compactHeader: true,
@@ -303,11 +292,6 @@ class _SongGuidePageState extends State<SongGuidePage> with WidgetsBindingObserv
                         onPressed: () => _listen(notes),
                         icon: const Icon(Icons.play_arrow_rounded),
                         label: const Text('Hear it slowly'),
-                      ),
-                      if (song.practiceGuide && !_watch) FilledButton.tonalIcon(
-                        onPressed: _play,
-                        icon: const Icon(Icons.piano_rounded),
-                        label: const Text('Play in game'),
                       ),
                       if (_watch)
                         IconButton(

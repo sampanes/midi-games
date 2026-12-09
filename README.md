@@ -177,9 +177,9 @@ Results go to ignored `private/midi/auto-probe-*.json`; recordings to
 `private/tmp/auto-probe/`. Pass `-SkipProgramChange` to avoid leaving the
 synth on program 0.
 
-## My songs: watch or read the notes
+## IRL instruments: practice without a MIDI keyboard
 
-Open **Songs > My songs** to see favorite songs from the same library used by
+Open **IRL instruments > Piano songs** to see favorite songs from the same library used by
 the song games. Star a song in a game picker or choose **Browse songs** here;
 the star beside the song toggles the favorite. With a MIDI keyboard, use
 C#/Db to highlight a song and F# to toggle its star. Existing saved titles are
@@ -210,6 +210,8 @@ The app does not download music. Add a MIDI with the local song editor and
 local build workflow below. `scripts/build-song-roll.py` and
 `scripts/build-practice-guides.py` can preserve reviewed source arrangements
 for later work.
+**IRL instruments > Ocarina** offers fingering diagrams, slow playback,
+favorites and hole-layout setup without the keyboard-dependent games.
 Private song files are bundled only in local builds, not committed or included
 in GitHub release builds.
 
@@ -251,7 +253,7 @@ python scripts/review-song.py stage my-song
 Staging builds one song and validates its checks before writing the game chart,
 guide, and importable song pack to a fresh folder under `private/songs/review`.
 The accompanying `review.json` records note counts and hashes of the inputs
-and outputs. Import the pack through **Songs > My songs > Song imports** to
+and outputs. Import the pack through **IRL instruments > Piano songs > Song imports** to
 hear and play it on the app.
 
 ```powershell
@@ -279,10 +281,10 @@ Phone: connect the keyboard from inside the app only. If it is paired in the
 phone's Bluetooth settings, Android may treat it as an audio device and send
 the game's sound to it instead of the speaker.
 
-Menus: home has six tiles (C Look, D Listen, E Memory, F Songs, G Arcade,
-A Free Play) and two buttons in the header: Settings, on the black key F#
+Menus: home has seven tiles (C Look, D Listen, E Memory, F Songs, G Arcade,
+A Free Play, B IRL instruments) and two buttons in the header: Settings, on the black key F#
 where a small child picking letters does not land on it, and, once a game
-has been played, B Again. The categories say what a game asks for. Look: a
+has been played, D# Again. The categories say what a game asks for. Look: a
 note is shown, find it. Listen: a note is heard, find it. Memory: here is a
 pattern, play it back. Songs: real tunes, read as they go by. Arcade:
 against the clock. Each category lists its games (a category with one game opens it
@@ -511,7 +513,7 @@ two-hand guide with a few low notes from the source MIDI.
 Use **Export saved version** for a song you already approved or **Export library**
 to take the current local arrangements together.
 
-In Key Games on Windows or Android, open **Songs > My songs > Song imports**
+In Key Games on Windows or Android, open **IRL instruments > Piano songs > Song imports**
 and choose **Import song pack**. Transfer the file to the device using your
 usual file sharing method. The app loads the imported notes into the games
 and practice guides alongside its bundled library. **Undo last import**

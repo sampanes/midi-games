@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../app/services.dart';
 import '../app/theme.dart';
 import '../input/note_focus.dart';
 import '../midi/midi_input.dart';
@@ -35,6 +36,7 @@ class GamePage extends StatefulWidget {
     this.picks = const {},
     this.navigationLabels = const {},
     this.favoritePicks = const {},
+    this.hideDisconnectedKeyboard = false,
     this.onNote,
   });
 
@@ -59,6 +61,7 @@ class GamePage extends StatefulWidget {
   final Map<int, String> navigationLabels;
   // Optional F# action for the item currently selected by C#/A# navigation.
   final Map<int, VoidCallback> favoritePicks;
+  final bool hideDisconnectedKeyboard;
   final void Function(NoteEvent event)? onNote;
 
   @override
@@ -118,31 +121,39 @@ class _GamePageState extends State<GamePage> {
                               ),
                             ...widget.header,
                             const SizedBox(width: 8),
-                            const KeyboardStatus(),
+                            KeyboardStatus(hideDisconnected: widget.hideDisconnectedKeyboard),
                           ],
                         ),
                       ),
                     ),
                   ),
                   if (selected != null)
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 12 * scale,
-                        vertical: 4 * scale,
-                      ),
-                      child: Text(
-                        'C#/Db: next  |  A#/Bb: select'
-                        '${widget.favoritePicks.containsKey(selected) ? '  |  F#: favorite' : ''}'
-                        '  |  Selected: ${labels[selected]}',
-                        key: const ValueKey('navigation-hint'),
-                        textAlign: TextAlign.center,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14 * scale,
-                          color: Colors.white,
-                        ),
-                      ),
+                    ValueListenableBuilder<List<String>>(
+                      valueListenable: AppServices.of(context).midi.connected,
+                      builder: (context, connected, _) {
+                        if (widget.hideDisconnectedKeyboard && connected.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12 * scale,
+                            vertical: 4 * scale,
+                          ),
+                          child: Text(
+                            'C#/Db: next  |  A#/Bb: select'
+                            '${widget.favoritePicks.containsKey(selected) ? '  |  F#: favorite' : ''}'
+                            '  |  Selected: ${labels[selected]}',
+                            key: const ValueKey('navigation-hint'),
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14 * scale,
+                              color: Colors.white,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   Expanded(
                     child: NavigationSelection(

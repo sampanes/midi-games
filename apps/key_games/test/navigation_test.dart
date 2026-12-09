@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/games/color_keys_page.dart';
@@ -6,7 +7,9 @@ import 'package:key_games/games/copy_page.dart';
 import 'package:key_games/input/back_control.dart';
 import 'package:key_games/input/key_router.dart';
 import 'package:key_games/midi/midi_input.dart';
+import 'package:key_games/ocarina/ocarina_menu.dart';
 import 'package:key_games/settings/settings_page.dart';
+import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/songs/song_list_page.dart';
 import 'package:key_games/songs/song_listen_page.dart';
@@ -21,6 +24,77 @@ Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
 }
 
 void main() {
+  testWidgets('IRL instruments has piano and ocarina practice outside the games', (tester) async {
+    usePhone(tester, landscape: true);
+    final services = await pumpApp(tester, null, keyboard: false);
+    await tester.pump(keySettle);
+    expect(find.text('Looking for keyboard...'), findsOneWidget);
+    await tester.tap(find.text('IRL instruments'));
+    await tester.pumpAndSettle();
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    expect(find.byKey(const ValueKey('navigation-hint')), findsNothing);
+    services.midi.connected.value = const ['Test keyboard'];
+    await tester.pump();
+    expect(find.byTooltip('Keyboard ready'), findsOneWidget);
+    expect(find.byKey(const ValueKey('navigation-hint')), findsOneWidget);
+    services.midi.connected.value = const [];
+    await tester.pump();
+    expect(find.byTooltip('Looking for keyboard...'), findsNothing);
+    expect(find.byKey(const ValueKey('navigation-hint')), findsNothing);
+    expect(find.text('Piano songs'), findsOneWidget);
+    expect(find.text('Ocarina'), findsOneWidget);
+    expect(find.text('Quick combos'), findsNothing);
+
+    await tester.tap(find.text('Piano songs'));
+    await tester.pumpAndSettle();
+    expect(find.byType(KnownSongsPage), findsOneWidget);
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    await tester.tap(find.text('Browse songs'));
+    await tester.pumpAndSettle();
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Song imports'));
+    await tester.pumpAndSettle();
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Ocarina'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OcarinaIrlMenu), findsOneWidget);
+    expect(find.text('Quick combos'), findsNothing);
+  });
+
+  testWidgets('IRL song group keeps the disconnected keyboard prompt hidden', (tester) async {
+    usePhone(tester, landscape: true);
+    const songs = [
+      Song('First', [SongNote(60, 0, 200)], group: 'A group'),
+      Song('Second', [SongNote(62, 0, 200)], group: 'B group'),
+    ];
+    await pumpApp(tester, const SongListPage(songs: songs, hideDisconnectedKeyboard: true), keyboard: false);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A group'));
+    await tester.pumpAndSettle();
+    expect(find.text('First'), findsOneWidget);
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    expect(find.byTooltip('Looking for keyboard...'), findsNothing);
+  });
+
+  testWidgets('black key navigation can open IRL instruments', (tester) async {
+    usePhone(tester, landscape: true);
+    await pumpApp(tester, null);
+    await tester.pump(keySettle);
+    for (var i = 0; i < 6; i++) {
+      await _press(tester, LogicalKeyboardKey.keyW); // C#: next
+    }
+    expect(find.textContaining('Selected: IRL instruments'), findsOneWidget);
+    await _press(tester, LogicalKeyboardKey.keyU); // A#: select
+    expect(find.text('Piano songs'), findsOneWidget);
+  });
+
   test('nearest note of a letter, for comparing a miss with the answer', () {
     expect(nearestOfClass(64, 0), 60); // E -> the C below
     expect(nearestOfClass(69, 0), 72); // A -> the C above

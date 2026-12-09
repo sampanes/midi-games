@@ -51,7 +51,12 @@ class Song {
       json['title'] as String,
       read(json['notes']),
       id: id,
-      previousTitles: previousTitles,
+      // Keep the original score key first when a bundled title changes.
+      previousTitles: {
+        ...previousTitles,
+        for (final title in json['previousTitles'] as List? ?? const [])
+          title as String,
+      }.toList(),
       group: json['group'] as String? ?? 'Songs',
       backing: read(json['backing']),
       guideNotes: guideNotes.isEmpty ? null : guideNotes,

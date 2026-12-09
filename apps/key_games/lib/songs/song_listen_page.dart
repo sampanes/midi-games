@@ -21,9 +21,10 @@ const _againPc = 0;
 const _stopPc = 2;
 
 class SongListenPage extends StatefulWidget {
-  const SongListenPage({super.key, required this.song});
+  const SongListenPage({super.key, required this.song, this.hideDisconnectedKeyboard = false});
 
   final Song song;
+  final bool hideDisconnectedKeyboard;
 
   @override
   State<SongListenPage> createState() => _SongListenPageState();
@@ -118,6 +119,7 @@ class _SongListenPageState extends State<SongListenPage> {
     final s = uiScale(context);
     final queue = SongQueue.of(context);
     return GamePage(
+      hideDisconnectedKeyboard: widget.hideDisconnectedKeyboard,
       title: widget.song.title,
       headerPadding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
       picks: {

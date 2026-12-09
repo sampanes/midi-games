@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
-import 'package:key_games/songs/song_play_page.dart';
 import 'package:key_games/widgets/piano_strip.dart';
 
 import 'helpers.dart';
@@ -39,7 +38,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
     expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [64]);
-    expect(find.text('Play in game'), findsOneWidget);
+    expect(find.text('Play in game'), findsNothing);
     expect(tester.getSize(find.byKey(const ValueKey('song-roll-scroll'))).height, greaterThan(145));
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('Melody + backing'));
@@ -47,16 +46,7 @@ void main() {
     expect(find.byKey(const ValueKey('roll-note-52')), findsOneWidget);
     expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note).toSet(), {52, 64});
     expect(find.byKey(const ValueKey('song-roll-scroll')), findsOneWidget);
-    await tester.tap(find.text('Play in game'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    final play = tester.widget<SongPlayPage>(find.byType(SongPlayPage));
-    expect(play.song, same(song));
-    expect(play.song.notes.map((note) => note.note), [64]);
-    expect(play.song.backing.map((note) => note.note), [52]);
-    expect(play.chords, isFalse);
-    expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {64});
-    expect(play.recordStars, isFalse);
+    expect(find.text('Play in game'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

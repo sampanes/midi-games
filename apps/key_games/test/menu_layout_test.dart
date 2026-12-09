@@ -19,26 +19,24 @@ void main() {
     await pumpApp(tester, null);
     await tester.pump(const Duration(milliseconds: 500));
 
-    for (final title in ['Look', 'Listen', 'Memory', 'Songs', 'Arcade', 'Free Play']) {
+    for (final title in ['Look', 'Listen', 'Memory', 'Songs', 'Arcade', 'Free Play', 'IRL instruments']) {
       final size = _tileSize(tester, title);
       expect(size.width, lessThanOrEqualTo(600), reason: '$title is a card, not a billboard');
       expect(size.width, greaterThan(330), reason: '$title fills its share of the row');
       expect(size.height, lessThanOrEqualTo(size.width * 1.25 + 1));
       expect(size.width, lessThanOrEqualTo(size.height * 1.25 + 1));
     }
-    // Two rows of three, centered: bigger cards than six in a row, and the
-    // gap on the left matches the gap on the right.
+    // Two centered rows: bigger cards than seven in a row.
     final look = _tileRect(tester, 'Look');
-    final memory = _tileRect(tester, 'Memory');
     final songs = _tileRect(tester, 'Songs');
-    final free = _tileRect(tester, 'Free Play');
-    expect(look.top.round(), memory.top.round());
-    expect(look.left.round(), (1920 - memory.right).round());
-    expect(songs.top, greaterThan(look.bottom));
-    expect(songs.left.round(), look.left.round());
-    expect(free.right.round(), memory.right.round());
+    final arcade = _tileRect(tester, 'Arcade');
+    final irl = _tileRect(tester, 'IRL instruments');
+    expect(look.top.round(), songs.top.round());
+    expect(look.left.round(), (1920 - songs.right).round());
+    expect(arcade.top, greaterThan(look.bottom));
+    expect(arcade.left.round(), (1920 - irl.right).round());
 
-    // Settings is a header button, so it is not a seventh tile.
+    // Settings is a header button.
     expect(tester.getRect(find.text('Settings')).top, lessThan(120));
 
     // The keyboard status sits at the right edge, not in the middle.
@@ -67,8 +65,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('Arcade'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
-    // One row of six: two rows would not make the cards any bigger here.
-    expect(_tileRect(tester, 'Look').top, _tileRect(tester, 'Free Play').top);
+    expect(find.text('IRL instruments'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
 
     usePhone(tester);

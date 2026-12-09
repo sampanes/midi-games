@@ -118,6 +118,43 @@ class OcarinaMenu extends StatelessWidget {
   }
 }
 
+/// Real-instrument practice: no MIDI keyboard or game is needed.
+class OcarinaIrlMenu extends StatelessWidget {
+  const OcarinaIrlMenu({super.key});
+
+  @override
+  Widget build(BuildContext context) => MenuPage(
+    title: 'Ocarina',
+    hideDisconnectedKeyboard: true,
+    items: [
+      MenuItem(
+        title: 'Learn a song',
+        subtitle: 'Fingerings · melodies may change key to fit',
+        icon: Icons.music_note_rounded,
+        colors: ocarinaColors,
+        onPick: (context) => OcarinaMenu._go(
+          context, const OcarinaSongsPage(irl: true)),
+      ),
+      MenuItem(
+        title: 'Favorite songs',
+        subtitle: 'Practice your starred melodies',
+        icon: Icons.star_rounded,
+        colors: const [Color(0xFF9964C0), Color(0xFFC2648F)],
+        onPick: (context) => OcarinaMenu._go(
+          context, const OcarinaSongsPage(knownOnly: true, irl: true)),
+      ),
+      MenuItem(
+        title: 'Set up ocarina',
+        subtitle: 'Match the diagrams to your small holes',
+        icon: Icons.tune_rounded,
+        colors: const [Color(0xFF6D628C), Color(0xFF524775)],
+        onPick: (context) => OcarinaMenu._go(
+          context, const _OcarinaSetupPage(irl: true)),
+      ),
+    ],
+  );
+}
+
 class _QuickCombosPage extends StatefulWidget {
   const _QuickCombosPage();
 
@@ -162,10 +199,11 @@ class _QuickCombosPageState extends State<_QuickCombosPage> {
 }
 
 class OcarinaSongsPage extends StatefulWidget {
-  const OcarinaSongsPage({super.key, this.knownOnly = false, this.autoOpen});
+  const OcarinaSongsPage({super.key, this.knownOnly = false, this.autoOpen, this.irl = false});
 
   final bool knownOnly;
   final String? autoOpen;
+  final bool irl;
 
   @override
   State<OcarinaSongsPage> createState() => _OcarinaSongsPageState();
@@ -175,15 +213,10 @@ class _OcarinaSongsPageState extends State<OcarinaSongsPage> {
   late final Future<List<Song>> _songs = _load();
 
   Future<List<Song>> _load() async {
-    final known = AppServices.of(context).settings.knownSongs.value
-        .map((title) => title.toLowerCase())
-        .toSet();
     final bundle = DefaultAssetBundle.of(context);
     final songs = await AppServices.of(context).songLibrary.songs(bundle);
     final lessons = <Song>[
-      for (final song in songs)
-        if (!widget.knownOnly || known.any(song.matchesTitle))
-          ?fitOcarinaSong(song),
+      for (final song in songs) ?fitOcarinaSong(song),
     ];
     List<Song> personal;
     try {
@@ -198,8 +231,7 @@ class _OcarinaSongsPageState extends State<OcarinaSongsPage> {
       personal = [];
     }
     for (final song in personal) {
-      if ((!widget.knownOnly || known.any(song.matchesTitle)) &&
-          !lessons.any((existing) => existing.matchesTitle(song.title))) {
+      if (!lessons.any((existing) => existing.matchesTitle(song.title))) {
         lessons.add(song);
       }
     }
@@ -208,49 +240,60 @@ class _OcarinaSongsPageState extends State<OcarinaSongsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.knownOnly ? 'My ocarina songs' : 'Ocarina songs';
-    return FutureBuilder<List<Song>>(
-      future: _songs,
-      builder: (context, snapshot) {
-        final songs = snapshot.data;
-        if (songs != null && songs.isNotEmpty) {
-          return SongListPage(
+    final title = widget.knownOnly ? 'Favorite ocarina songs' : 'Ocarina songs';
+    final settings = AppServices.of(context).settings;
+    return ValueListenableBuilder<List<String>>(
+      valueListenable: settings.favoriteSongs,
+      builder: (context, favorites, _) => FutureBuilder<List<Song>>(
+        future: _songs,
+        builder: (context, snapshot) {
+          final songs = widget.knownOnly
+              ? snapshot.data?.where(settings.isFavorite).toList()
+              : snapshot.data;
+          if (songs != null && songs.isNotEmpty) {
+            return SongListPage(
+              key: widget.knownOnly ? ValueKey(favorites.join('\u0000')) : null,
+              title: title,
+              hideDisconnectedKeyboard: widget.irl,
+              levels: false,
+              songs: songs,
+              autoOpen: widget.autoOpen,
+              play: (song) => OcarinaPlayPage(song: song, irl: widget.irl),
+              onOpen: widget.irl ? null : (song) =>
+                  AppServices.of(context).settings
+                      .setLastGame(LastGame(ocarinaGameId, 0, song.title)),
+            );
+          }
+          return GamePage(
             title: title,
-            levels: false,
-            songs: songs,
-            autoOpen: widget.autoOpen,
-            play: (song) => OcarinaPlayPage(song: song),
-            onOpen: (song) =>
-                AppServices.of(context).settings
-                    .setLastGame(LastGame(ocarinaGameId, 0, song.title)),
-          );
-        }
-        return GamePage(
-          title: title,
-          body: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: switch (snapshot.connectionState) {
-                ConnectionState.done => Text(
-                  snapshot.hasError
-                      ? 'Could not load the song library.'
-                      : widget.knownOnly
-                      ? 'No saved tunes fit yet. Save a song with a playable melody from Songs → My songs.'
-                      : 'No melodies fit the ocarina range.',
-                  textAlign: TextAlign.center,
-                ),
-                _ => const CircularProgressIndicator(),
-              },
+            hideDisconnectedKeyboard: widget.irl,
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: switch (snapshot.connectionState) {
+                  ConnectionState.done => Text(
+                    snapshot.hasError
+                        ? 'Could not load the song library.'
+                        : widget.knownOnly
+                        ? 'No favorites fit yet. Star a playable melody in Ocarina songs.'
+                        : 'No melodies fit the ocarina range.',
+                    textAlign: TextAlign.center,
+                  ),
+                  _ => const CircularProgressIndicator(),
+                },
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }
 
 class _OcarinaSetupPage extends StatelessWidget {
-  const _OcarinaSetupPage();
+  const _OcarinaSetupPage({this.irl = false});
+
+  final bool irl;
 
   @override
   Widget build(BuildContext context) {
@@ -258,6 +301,7 @@ class _OcarinaSetupPage extends StatelessWidget {
     final heading = Theme.of(context).textTheme.titleLarge;
     return GamePage(
       title: 'Set up ocarina',
+      hideDisconnectedKeyboard: irl,
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -291,31 +335,33 @@ class _OcarinaSetupPage extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 32),
-          Text('Bluetooth MIDI keys', style: heading),
-          ValueListenableBuilder<OcarinaKeyboard>(
-            valueListenable: settings.ocarinaKeyboard,
-            builder: (context, keyboard, _) => RadioGroup<OcarinaKeyboard>(
-              groupValue: keyboard,
-              onChanged: (value) {
-                if (value != null) settings.setOcarinaKeyboard(value);
-              },
-              child: const Column(
-                children: [
-                  RadioListTile<OcarinaKeyboard>(
-                    value: OcarinaKeyboard.centered,
-                    title: Text('A3–F5 · Centered keyboard'),
-                    subtitle: Text('Use the keyboard’s normal octave setting.'),
-                  ),
-                  RadioListTile<OcarinaKeyboard>(
-                    value: OcarinaKeyboard.concert,
-                    title: Text('A4–F6 · Sounding pitches'),
-                    subtitle: Text('Use when your keyboard reaches high F6.'),
-                  ),
-                ],
+          if (!irl) ...[
+            const Divider(height: 32),
+            Text('Bluetooth MIDI keys', style: heading),
+            ValueListenableBuilder<OcarinaKeyboard>(
+              valueListenable: settings.ocarinaKeyboard,
+              builder: (context, keyboard, _) => RadioGroup<OcarinaKeyboard>(
+                groupValue: keyboard,
+                onChanged: (value) {
+                  if (value != null) settings.setOcarinaKeyboard(value);
+                },
+                child: const Column(
+                  children: [
+                    RadioListTile<OcarinaKeyboard>(
+                      value: OcarinaKeyboard.centered,
+                      title: Text('A3–F5 · Centered keyboard'),
+                      subtitle: Text('Use the keyboard’s normal octave setting.'),
+                    ),
+                    RadioListTile<OcarinaKeyboard>(
+                      value: OcarinaKeyboard.concert,
+                      title: Text('A4–F6 · Sounding pitches'),
+                      subtitle: Text('Use when your keyboard reaches high F6.'),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );

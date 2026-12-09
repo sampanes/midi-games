@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:key_games/songs/falling_song_view.dart';
 import 'package:key_games/songs/known_songs_page.dart';
 import 'package:key_games/songs/song.dart';
-import 'package:key_games/songs/song_play_page.dart';
 
 import 'helpers.dart';
 
@@ -48,14 +47,7 @@ void main() {
     expect(roll.description, contains('same melody and backing notes'));
     expect(roll.description, isNot(contains('different score')));
 
-    await tester.tap(find.text('Play in game'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    final game = tester.widget<SongPlayPage>(find.byType(SongPlayPage));
-    expect(game.song, same(song));
-    expect(game.chords, isFalse);
-    expect(triples(game.song.notes), triples(song.notes));
-    expect(triples(game.song.backing), triples(song.backing));
+    expect(find.text('Play in game'), findsNothing);
     expect(triples(song.guideNotes!), [[72, 0, 1200]]);
     expect(triples(song.guideLeft), [[43, 0, 1000]]);
     expect(triples(song.guideBeginner), [[84, 0, 500]]);

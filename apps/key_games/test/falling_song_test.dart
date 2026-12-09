@@ -312,6 +312,23 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a compact piano phrase fits a landscape phone without side scrolling', (tester) async {
+    tester.view.physicalSize = const Size(2316, 1080);
+    tester.view.devicePixelRatio = 2.8125;
+    addTearDown(tester.view.reset);
+    const song = Song('Compact phrase', [
+      SongNote(57, 0, 300), SongNote(65, 400, 300), SongNote(70, 800, 300),
+    ]);
+    await pumpApp(tester, const SongGuidePage(song: song));
+    final scrollable = find.ancestor(
+      of: find.byKey(const ValueKey('falling-piano')),
+      matching: find.byType(Scrollable),
+    ).first;
+    expect(tester.state<ScrollableState>(scrollable).position.maxScrollExtent, 0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('wide piano follows upcoming melody and respects a manual touch', (tester) async {
     usePhone(tester, landscape: true);
     const song = Song('Wide', [SongNote(24, 0, 6000), SongNote(96, 2500, 6000)]);

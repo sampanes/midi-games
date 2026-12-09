@@ -84,6 +84,7 @@ class _SongImportPageState extends State<SongImportPage> {
   @override
   Widget build(BuildContext context) {
     return GamePage(
+      hideDisconnectedKeyboard: true,
       title: 'Song imports',
       body: ListView(
         padding: const EdgeInsets.all(16),

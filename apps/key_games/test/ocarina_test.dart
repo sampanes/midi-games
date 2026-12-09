@@ -13,6 +13,7 @@ import 'package:key_games/ocarina/ocarina_menu.dart';
 import 'package:key_games/ocarina/ocarina_play_page.dart';
 import 'package:key_games/songs/song.dart';
 import 'package:key_games/songs/song_list_page.dart';
+import 'package:key_games/widgets/piano_strip.dart';
 
 import 'helpers.dart';
 
@@ -105,6 +106,84 @@ class _PersonalOcarinaBundle extends CachingAssetBundle {
 }
 
 void main() {
+  testWidgets('IRL menu offers ocarina practice and hole setup without games', (tester) async {
+    usePhone(tester, landscape: true);
+    await pumpApp(tester, const OcarinaIrlMenu(), keyboard: false);
+    expect(find.text('Learn a song'), findsOneWidget);
+    expect(find.text('Favorite songs'), findsOneWidget);
+    expect(find.text('Quick combos'), findsNothing);
+    expect(find.text('Play notes'), findsNothing);
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    await tester.tap(find.text('Set up ocarina'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('Small holes'), findsOneWidget);
+    expect(find.text('Bluetooth MIDI keys'), findsNothing);
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('IRL ocarina practice needs no keyboard and leaves last game alone', (tester) async {
+    usePhone(tester, landscape: true);
+    final services = await testServices(keyboard: false);
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: _PersonalOcarinaBundle(),
+      child: KeyGamesApp(services: services, home: const OcarinaSongsPage(irl: true)),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    await tester.tap(find.text('Short tune'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('Looking for keyboard...'), findsNothing);
+    expect(find.byType(PianoStrip), findsNothing);
+    expect(find.text('Play slowly'), findsOneWidget);
+    await tester.tap(find.text('One note'));
+    await tester.pump();
+    services.midi.feed(const NoteEvent(57, 100, on: true));
+    await tester.pump();
+    expect(find.text('Note 1 of 3'), findsOneWidget);
+    await tester.tap(find.text('Next note'));
+    await tester.pump();
+    expect(find.text('Note 2 of 3'), findsOneWidget);
+    expect(services.settings.lastGame.value, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ocarina favorites follow shared stars including personal tunes', (tester) async {
+    final services = await testServices();
+    final bundle = _PersonalOcarinaBundle();
+    final library = await services.songLibrary.songs(bundle);
+    await services.settings.toggleFavorite(library.single);
+    await services.settings.toggleFavorite(const Song('Short tune', []));
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: bundle,
+      child: KeyGamesApp(services: services, home: const OcarinaSongsPage(knownOnly: true, irl: true)),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Shared tune'), findsOneWidget);
+    expect(find.text('Short tune'), findsOneWidget);
+    await services.settings.toggleFavorite(library.single);
+    await tester.pump();
+    expect(find.text('Shared tune'), findsNothing);
+    expect(find.text('Short tune'), findsOneWidget);
+  });
+
+  testWidgets('empty IRL ocarina favorites do not look for a keyboard', (tester) async {
+    usePhone(tester, landscape: true);
+    final services = await testServices(keyboard: false);
+    await tester.pumpWidget(DefaultAssetBundle(
+      bundle: _PersonalOcarinaBundle(),
+      child: KeyGamesApp(services: services, home: const OcarinaSongsPage(knownOnly: true, irl: true)),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('No favorites fit yet'), findsOneWidget);
+    expect(find.text('Looking for keyboard...'), findsNothing);
+  });
+
   for (final screen in ['phone', 'tv']) {
     testWidgets('a 17-note lesson fits on the $screen overview', (tester) async {
       if (screen == 'phone') {
@@ -160,8 +239,8 @@ void main() {
   });
 
   testWidgets('personal ocarina tunes are learnable without entering other games', (tester) async {
-    usePhone(tester);
-    final services = await testServices();
+    usePhone(tester, landscape: true);
+    final services = await testServices(keyboard: false);
     final bundle = _PersonalOcarinaBundle();
     await tester.pumpWidget(DefaultAssetBundle(
       bundle: bundle,
@@ -169,6 +248,7 @@ void main() {
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Looking for keyboard...'), findsOneWidget);
     final lessons = tester.widget<SongListPage>(find.byType(SongListPage)).songs!;
     expect(lessons.map((song) => song.title), ['Shared tune', 'Short tune']);
     expect(lessons.first.notes, hasLength(4)); // Keep the full library song.
@@ -181,6 +261,10 @@ void main() {
     await tester.tap(find.text('Short tune'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 450));
+    expect(find.descendant(
+      of: find.byType(OcarinaPlayPage),
+      matching: find.text('Looking for keyboard...'),
+    ), findsOneWidget);
     await tester.tap(find.text('One note'));
     await tester.pump();
     expect(find.text('Note 1 of 3'), findsOneWidget);

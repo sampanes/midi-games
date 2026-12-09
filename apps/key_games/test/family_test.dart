@@ -105,7 +105,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('home: A is Free Play, and then B plays it again', (tester) async {
+  testWidgets('home: A is Free Play, and then D# plays it again', (tester) async {
     usePhone(tester, landscape: true);
     final services = await pumpApp(tester, null);
     await tester.pump(keySettle);
@@ -119,12 +119,12 @@ void main() {
     expect(find.byType(FreePlayPage), findsNothing);
     expect(find.text('Again'), findsOneWidget);
     expect(find.byType(BackButton), findsNothing);
-    expect(find.textContaining('B plays Free Play again.'), findsOneWidget);
+    expect(find.textContaining('D# plays Free Play again.'), findsOneWidget);
     // Settings keeps its key, a black one, whether or not there is a game
     // to play again.
     expect(find.textContaining('F# (Settings)'), findsOneWidget);
 
-    await _press(tester, LogicalKeyboardKey.keyJ); // B: again
+    await _press(tester, LogicalKeyboardKey.keyE); // D#: again
     expect(find.byType(FreePlayPage), findsOneWidget);
   });
 
@@ -148,9 +148,9 @@ void main() {
     final services = await pumpApp(tester, null);
     services.settings.setLastGame(LastGame('ear', Difficulty.hard.index));
     await tester.pump(keySettle);
-    expect(find.textContaining('B plays Ear Notes again.'), findsOneWidget);
+    expect(find.textContaining('D# plays Ear Notes again.'), findsOneWidget);
 
-    await _press(tester, LogicalKeyboardKey.keyJ);
+    await _press(tester, LogicalKeyboardKey.keyE);
     expect(find.text('Level 4'), findsOneWidget); // Ear Notes on Hard
 
     // Left before its first note: the page closes cleanly.

@@ -11,7 +11,9 @@ import '../app/services.dart';
 const narrowHeaderWidth = 600.0;
 
 class KeyboardStatus extends StatelessWidget {
-  const KeyboardStatus({super.key});
+  const KeyboardStatus({super.key, this.hideDisconnected = false});
+
+  final bool hideDisconnected;
 
   @override
   Widget build(BuildContext context) {
@@ -25,6 +27,7 @@ class KeyboardStatus extends StatelessWidget {
       valueListenable: midi.connected,
       builder: (context, connected, _) {
         final ready = connected.isNotEmpty;
+        if (!ready && hideDisconnected) return const SizedBox.shrink();
         if (ready || narrow) {
           return IconButton(
             tooltip: ready ? 'Keyboard ready' : 'Looking for keyboard...',

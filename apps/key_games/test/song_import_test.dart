@@ -14,11 +14,12 @@ import 'package:key_games/songs/song_pack.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _BundledSong extends CachingAssetBundle {
-  _BundledSong({this.duplicate = false});
+  _BundledSong({this.duplicate = false, this.renamed = false});
 
   static const path = 'assets/builtin/familiar.json';
   static const alternative = 'assets/songs/familiar.json';
   final bool duplicate;
+  final bool renamed;
 
   @override
   Future<ByteData> load(String key) async {
@@ -38,7 +39,8 @@ class _BundledSong extends CachingAssetBundle {
         Uint8List.fromList(
           utf8.encode(
             jsonEncode({
-              'title': key == path ? 'Familiar tune' : 'The familiar tune',
+              'title': key == path && !renamed ? 'Familiar tune' : 'The familiar tune',
+              if (renamed) 'previousTitles': ['Familiar tune'],
               'group': 'Kids',
               'notes': [
                 [key == path ? 60 : 62, 0, 300],
@@ -83,6 +85,48 @@ String _packJson(List<Map<String, Object>> entries, {int version = 1}) =>
     });
 
 void main() {
+  test('a bundled rename preserves old favorites and game score keys', () async {
+    SharedPreferences.setMockInitialValues({
+      'favoriteSongs': ['title:familiar tune'],
+    });
+    final settings = await Settings.load();
+    final song = (await SongLibrary().songs(_BundledSong(renamed: true))).single;
+    expect(song.title, 'The familiar tune');
+    expect(song.matchesTitle('Familiar tune'), isTrue);
+    expect(song.progressTitle, 'Familiar tune');
+    expect(settings.isFavorite(song), isTrue);
+  });
+
+  test('a bundled rename displays for an imported copy without changing its music', () async {
+    final folder = await Directory.systemTemp.createTemp('key-games-renamed-copy-');
+    addTearDown(() => folder.delete(recursive: true));
+    final library = SongLibrary(directory: () async => folder);
+    await library.importPack(
+      SongPack.decode(_packJson([_entry('familiar', 'Familiar tune', pitch: 67)])),
+      _BundledSong(),
+    );
+    final file = File('${folder.path}/songs-v1.json');
+    final before = await file.readAsString();
+    final renamed = (await SongLibrary(directory: () async => folder)
+        .songs(_BundledSong(renamed: true))).single;
+    expect(renamed.title, 'The familiar tune');
+    expect(renamed.progressTitle, 'Familiar tune');
+    expect(renamed.matchesTitle('Familiar tune'), isTrue);
+    expect(renamed.notes.single.note, 67);
+    expect(renamed.guideLeft.single.note, 48);
+    expect(renamed.guideBeginner.single.note, 55);
+    expect(await file.readAsString(), before);
+
+    await library.importPack(
+      SongPack.decode(_packJson([_entry('familiar', 'My own title', pitch: 69)])),
+      _BundledSong(),
+    );
+    final custom = (await SongLibrary(directory: () async => folder)
+        .songs(_BundledSong(renamed: true))).single;
+    expect(custom.title, 'My own title');
+    expect(custom.notes.single.note, 69);
+  });
+
   test('a chart notice survives import and library reload', () async {
     final folder = await Directory.systemTemp.createTemp('key-games-notice-');
     addTearDown(() => folder.delete(recursive: true));
