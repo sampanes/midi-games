@@ -57,6 +57,10 @@ class Synth {
 
   bool get ready => _soloud.isInitialized && _sources.isNotEmpty;
 
+  // A preview owns separate voices, so pausing it never releases a note the
+  // player is holding on their real MIDI keyboard.
+  SongPreviewVoice createSongPreviewVoice() => _SynthSongPreviewVoice(this);
+
   Future<void> start({int bufferSize = 256}) async {
     if (_soloud.isInitialized) return;
     await _soloud.init(bufferSize: bufferSize, lowLatency: true);
@@ -179,6 +183,44 @@ class Synth {
         Duration(milliseconds: i * stepMs),
         () => blip(notes[i], lengthMs: lengthMs),
       );
+    }
+  }
+}
+
+abstract class SongPreviewVoice {
+  void noteOn(int id, int note);
+  void noteOff(int id);
+  void stop();
+}
+
+class _SynthSongPreviewVoice implements SongPreviewVoice {
+  _SynthSongPreviewVoice(this.synth);
+
+  final Synth synth;
+  final Map<int, SoundHandle> _notes = {};
+
+  @override
+  void noteOn(int id, int note) {
+    noteOff(id);
+    final source = synth._sources[note];
+    if (source == null || !synth.ready) return;
+    final handle = synth._soloud.play(source, volume: 0, looping: true);
+    synth._soloud.fadeVolume(handle, .32, const Duration(milliseconds: 4));
+    _notes[id] = handle;
+  }
+
+  @override
+  void noteOff(int id) {
+    final handle = _notes.remove(id);
+    if (handle == null || !synth.ready) return;
+    synth._soloud.fadeVolume(handle, 0, const Duration(milliseconds: 40));
+    synth._soloud.scheduleStop(handle, const Duration(milliseconds: 40));
+  }
+
+  @override
+  void stop() {
+    for (final id in _notes.keys.toList()) {
+      noteOff(id);
     }
   }
 }

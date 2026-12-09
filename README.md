@@ -177,9 +177,16 @@ Results go to ignored `private/midi/auto-probe-*.json`; recordings to
 `private/tmp/auto-probe/`. Pass `-SkipProgramChange` to avoid leaving the
 synth on program 0.
 
-## My songs: a scrollable piano roll
+## My songs: watch or read the notes
 
-Open **Songs > My songs** and choose a song. Its roll reads from top to bottom:
+Open **Songs > My songs** and choose a song. **Watch** shows notes falling onto
+a visual piano. Press play to hear the notes and watch them land; pause, seek,
+restart, mute, or slow playback to follow along on a real piano. The visual
+piano does not need to be touched. For two-hand arrangements, turquoise marks
+the left hand and the other colors mark the right. The view follows notes that
+move outside a wide keyboard, and can also be swiped sideways.
+
+Choose **Read** for a scrollable roll, read from top to bottom:
 columns are keys, bars are notes, and bar length shows how long to hold a note.
 The fixed white and black key guide includes the unused keys between notes, so
 the familiar groups of two and three black keys stay visible.
@@ -192,7 +199,8 @@ time on screen or spread the notes out; the information button describes the
 source of the arrangement. Time markings are minutes and seconds.
 
 **My songs > Practice library** shows reviewed excerpts when the local build
-includes them. Start with **Right hand** and pick **Hear it slowly** or
+includes them. Choose **Easy** when a beginner part is available, or **Right
+hand** for the full written part. In **Read**, pick **Hear it slowly** or
 **Play right hand**. For tunes with a left-hand part, choose **Both hands** to
 see the full arrangement. **Hear both hands** plays it at the written tempo.
 **Play both hands** waits for the keys that start together before moving on.

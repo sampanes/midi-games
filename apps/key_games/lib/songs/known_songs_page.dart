@@ -9,6 +9,7 @@ import '../app/theme.dart';
 import '../games/color_keys_rules.dart';
 import '../widgets/game_page.dart';
 import 'song.dart';
+import 'falling_song_view.dart';
 import 'song_import_page.dart';
 import 'song_list_page.dart';
 import 'song_listen_page.dart';
@@ -299,6 +300,7 @@ class SongGuidePage extends StatefulWidget {
 enum _GuideView { easy, right, both }
 
 class _SongGuidePageState extends State<SongGuidePage> {
+  bool _watch = true;
   late _GuideView _view = widget.song.guideBeginner.isNotEmpty
       ? _GuideView.easy
       : _GuideView.right;
@@ -350,14 +352,23 @@ class _SongGuidePageState extends State<SongGuidePage> {
           ? const Center(child: Text('No notes available yet.'))
           : Column(
               children: [
-                if (song.practiceGuide)
-                  Wrap(
+                Wrap(
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: 10,
                     children: [
-                      if (song.guideBeginner.isNotEmpty || song.guideLeft.isNotEmpty)
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: const [
+                          ButtonSegment(value: true, label: Text('Watch')),
+                          ButtonSegment(value: false, label: Text('Read')),
+                        ],
+                        selected: {_watch},
+                        onSelectionChanged: (selection) => setState(() => _watch = selection.single),
+                      ),
+                      if (song.practiceGuide && (song.guideBeginner.isNotEmpty || song.guideLeft.isNotEmpty))
                         SegmentedButton<_GuideView>(
+                          showSelectedIcon: false,
                           segments: [
                             if (song.guideBeginner.isNotEmpty)
                               const ButtonSegment(value: _GuideView.easy, label: Text('Easy')),
@@ -368,31 +379,77 @@ class _SongGuidePageState extends State<SongGuidePage> {
                           selected: {_view},
                           onSelectionChanged: (selection) => setState(() => _view = selection.single),
                         )
-                      else
+                      else if (song.practiceGuide)
                         const Text('Right hand'),
-                      TextButton.icon(
+                      if (song.practiceGuide && !_watch) TextButton.icon(
                         onPressed: () => _listen(notes),
                         icon: const Icon(Icons.play_arrow_rounded),
                         label: Text(_showLeft ? 'Hear both hands' : 'Hear it slowly'),
                       ),
-                      FilledButton.tonalIcon(
+                      if (song.practiceGuide && !_watch) FilledButton.tonalIcon(
                         onPressed: () => _play(notes),
                         icon: const Icon(Icons.piano_rounded),
                         label: Text(_showLeft ? 'Play both hands' : 'Play right hand'),
                       ),
+                      if (_watch)
+                        IconButton(
+                          tooltip: 'About these notes',
+                          icon: const Icon(Icons.info_outline_rounded),
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('About these notes'),
+                              content: Text(song.guideDescription ??
+                                  'Extracted single-note line. Timing and octaves may have been simplified.'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (_watch && _showLeft)
+                        const _HandLegend(),
                     ],
                   ),
                 Expanded(
-                  child: PianoRoll(
-                    notes: notes,
-                    left: left.toSet(),
-                    description: song.guideDescription ?? 'Extracted single-note line. Timing and octaves may have been simplified.',
-                  ),
+                  child: _watch
+                      ? FallingSongView(key: ValueKey('falling-${_view.name}'), notes: notes, left: left.toSet())
+                      : PianoRoll(
+                          notes: notes,
+                          left: left.toSet(),
+                          description: song.guideDescription ?? 'Extracted single-note line. Timing and octaves may have been simplified.',
+                        ),
                 ),
               ],
             ),
     );
   }
+}
+
+// The left hand uses one consistent color; the right hand follows the
+// existing note colors. Keep the explanation outside the falling notes.
+class _HandLegend extends StatelessWidget {
+  const _HandLegend();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Left hand is turquoise. Right hand uses note colors.',
+    child: ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.circle, size: 10, color: _leftHandColor),
+          const SizedBox(width: 4),
+          const Text('Left', style: TextStyle(fontSize: 12)),
+          const SizedBox(width: 10),
+          for (final color in [Color(0xFFFF3B3B), Color(0xFF3DDC4A), Color(0xFF8A4DFF)])
+            Icon(Icons.circle, size: 8, color: color),
+          const SizedBox(width: 4),
+          const Text('Right', style: TextStyle(fontSize: 12)),
+        ],
+      ),
+    ),
+  );
 }
 
 const _leftHandColor = Color(0xFF73D5CB);

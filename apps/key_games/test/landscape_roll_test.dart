@@ -36,6 +36,8 @@ void main() {
       practiceGuide: true,
     );
     final services = await pumpApp(tester, const SongGuidePage(song: song));
+    await tester.tap(find.text('Read'));
+    await tester.pump();
     expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
     expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [55, 57]);
     expect(find.text('Play right hand'), findsOneWidget);
@@ -81,6 +83,8 @@ void main() {
       practiceGuide: true,
     );
     await pumpApp(tester, const SongGuidePage(song: song));
+    await tester.tap(find.text('Read'));
+    await tester.pump();
     expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [60]);
     expect(find.text('Both hands'), findsNothing);
     await tester.tap(find.text('Right hand'));
@@ -98,6 +102,8 @@ void main() {
       const SongGuidePage(song: landscapeSong),
       keyboard: false,
     );
+    await tester.pump();
+    await tester.tap(find.text('Read'));
     await tester.pump();
 
     final viewport = find.byKey(const ValueKey('song-roll-scroll'));
@@ -151,6 +157,8 @@ void main() {
       textScale: 1.3,
     );
     await tester.pump();
+    await tester.tap(find.text('Read'));
+    await tester.pump();
     expect(find.byKey(const ValueKey('song-roll-scroll')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -163,6 +171,8 @@ void main() {
         SongNote(64, 60000, 400),
       ]);
       await pumpApp(tester, const SongGuidePage(song: song), keyboard: false);
+      await tester.pump();
+      await tester.tap(find.text('Read'));
       await tester.pump();
       final viewport = find.byKey(const ValueKey('song-roll-scroll'));
       final scrollable = find.descendant(

@@ -52,6 +52,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.byType(SongGuidePage), findsOneWidget);
+      await tester.tap(find.text('Read'));
+      await tester.pump();
       expect(find.byKey(const ValueKey('roll-note-61')), findsOneWidget);
       expect(find.byKey(const ValueKey('song-roll')), findsOneWidget);
     },
@@ -67,6 +69,8 @@ void main() {
         SongNote(67, 60000, 1000),
       ]);
       await pumpApp(tester, const SongGuidePage(song: longSong));
+      await tester.pump();
+      await tester.tap(find.text('Read'));
       await tester.pump();
       expect(find.byKey(const ValueKey('roll-note-60')), findsOneWidget);
       expect(find.byKey(const ValueKey('roll-note-64')), findsOneWidget);
@@ -92,6 +96,8 @@ void main() {
     usePhone(tester, landscape: true);
     await pumpApp(tester, const SongGuidePage(song: demo));
     await tester.pump();
+    await tester.tap(find.text('Read'));
+    await tester.pump();
     expect(find.byKey(const ValueKey('roll-note-61')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -104,6 +110,8 @@ void main() {
         SongNote(66, 1200, 500),
       ]);
       await pumpApp(tester, const SongGuidePage(song: song));
+      await tester.pump();
+      await tester.tap(find.text('Read'));
       await tester.pump();
       for (final pitch in [60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71]) {
         expect(find.byKey(ValueKey('roll-note-$pitch')), findsOneWidget);
