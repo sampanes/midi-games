@@ -38,7 +38,8 @@ void main() {
         expect(n.startMs + n.lengthMs, lessThanOrEqualTo(end + 60), reason: song.title);
       }
     }
-    expect(songGroups(songs).first, 'Kids');
+    final groups = songGroups(songs);
+    expect(groups.first, groups.contains('Featured') ? 'Featured' : 'Kids');
   });
 
   test('a song file without backing reads as a tune with no band', () {

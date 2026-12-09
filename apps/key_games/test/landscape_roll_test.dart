@@ -39,6 +39,15 @@ void main() {
     expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
     expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [55, 57]);
     expect(find.text('Play right hand'), findsOneWidget);
+    await tester.tap(find.text('Right hand'));
+    await tester.pump();
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [67, 69]);
+    expect(find.byKey(const ValueKey('roll-note-52')), findsNothing);
+    expect(tester.getSize(find.byKey(const ValueKey('song-roll-scroll'))).height, greaterThan(145));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Easy'));
+    await tester.pump();
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [55, 57]);
     await tester.tap(find.text('Both hands'));
     await tester.pump();
     expect(find.byKey(const ValueKey('roll-note-52')), findsOneWidget);
@@ -60,6 +69,24 @@ void main() {
     expect(tester.widget<PianoStrip>(find.byType(PianoStrip)).targetNotes, {69});
     expect(play.recordStars, isFalse);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a beginner line and full right hand can be chosen without a left hand', (tester) async {
+    usePhone(tester, landscape: true);
+    const song = Song(
+      'Right hand choices',
+      [SongNote(60, 0, 300)],
+      guideNotes: [SongNote(64, 0, 300), SongNote(67, 400, 300)],
+      guideBeginner: [SongNote(60, 0, 300)],
+      practiceGuide: true,
+    );
+    await pumpApp(tester, const SongGuidePage(song: song));
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [60]);
+    expect(find.text('Both hands'), findsNothing);
+    await tester.tap(find.text('Right hand'));
+    await tester.pump();
+    expect(tester.widget<PianoRoll>(find.byType(PianoRoll)).notes.map((n) => n.note), [64, 67]);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('landscape roll stays readable and can scroll to the end', (

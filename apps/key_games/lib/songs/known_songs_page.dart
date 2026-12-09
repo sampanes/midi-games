@@ -296,8 +296,14 @@ class SongGuidePage extends StatefulWidget {
   State<SongGuidePage> createState() => _SongGuidePageState();
 }
 
+enum _GuideView { easy, right, both }
+
 class _SongGuidePageState extends State<SongGuidePage> {
-  bool _showLeft = false;
+  late _GuideView _view = widget.song.guideBeginner.isNotEmpty
+      ? _GuideView.easy
+      : _GuideView.right;
+
+  bool get _showLeft => _view == _GuideView.both;
 
   void _listen(List<SongNote> notes) {
     final timeScale = _showLeft ? 1.0 : 1.5;
@@ -333,7 +339,7 @@ class _SongGuidePageState extends State<SongGuidePage> {
   Widget build(BuildContext context) {
     final song = widget.song;
     final written = song.guideNotes ?? song.notes;
-    final right = !_showLeft && song.guideBeginner.isNotEmpty ? song.guideBeginner : written;
+    final right = _view == _GuideView.easy ? song.guideBeginner : written;
     final left = _showLeft ? song.guideLeft : const <SongNote>[];
     final notes = left.isEmpty ? right : ([...right, ...left]..sort((a, b) => a.startMs.compareTo(b.startMs)));
     return GamePage(
@@ -350,14 +356,17 @@ class _SongGuidePageState extends State<SongGuidePage> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: 10,
                     children: [
-                      if (song.guideLeft.isNotEmpty)
-                        SegmentedButton<bool>(
-                          segments: const [
-                            ButtonSegment(value: false, label: Text('Right hand')),
-                            ButtonSegment(value: true, label: Text('Both hands')),
+                      if (song.guideBeginner.isNotEmpty || song.guideLeft.isNotEmpty)
+                        SegmentedButton<_GuideView>(
+                          segments: [
+                            if (song.guideBeginner.isNotEmpty)
+                              const ButtonSegment(value: _GuideView.easy, label: Text('Easy')),
+                            const ButtonSegment(value: _GuideView.right, label: Text('Right hand')),
+                            if (song.guideLeft.isNotEmpty)
+                              const ButtonSegment(value: _GuideView.both, label: Text('Both hands')),
                           ],
-                          selected: {_showLeft},
-                          onSelectionChanged: (selection) => setState(() => _showLeft = selection.single),
+                          selected: {_view},
+                          onSelectionChanged: (selection) => setState(() => _view = selection.single),
                         )
                       else
                         const Text('Right hand'),
