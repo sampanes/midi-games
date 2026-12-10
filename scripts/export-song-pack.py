@@ -31,6 +31,8 @@ def pack_entry(name, song, guide):
             'backing': song.get('backing', []),
         },
     }
+    if 'practiceNotice' in song:
+        entry['song']['practiceNotice'] = song['practiceNotice']
     if guide is not None:
         entry['guide'] = {key: guide[key] for key in ('description', 'notes', 'left', 'beginner', 'practice')
                           if key in guide}

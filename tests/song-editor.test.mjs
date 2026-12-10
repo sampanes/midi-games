@@ -4,13 +4,18 @@ import {
   DEFAULT_ADDED_MS,
   addNote,
   draftDifferences,
+  editTuneNote,
+  editPitch,
   dropPart,
   keepNote,
   keepPart,
   nextStep,
+  msToTick,
   onsetTimes,
   restSkip,
   snapStart,
+  snapToGrid,
+  tickToMs,
   toggleNote,
   tuneNotes
 } from "../src/song-editor/roll.js";
@@ -25,6 +30,37 @@ const notes = [
 ];
 const hidden = new Set([1]);
 const empty = { kept: new Set(), added: [] };
+
+test("beat snapping follows tempo changes and can be turned off", () => {
+  const tempos = [[0, 500000], [960, 250000]];
+  assert.equal(tickToMs(1440, 480, tempos), 1250);
+  assert.equal(msToTick(1250, 480, tempos), 1440);
+  assert.equal(snapToGrid(1260, 480, tempos, 4), 1250);
+  assert.equal(snapToGrid(1234, 480, tempos, 0), 1234);
+  assert.equal(snapToGrid(-30, 480, tempos, 4), 0);
+  assert.equal(snapToGrid(260, 480, [], 4), 250);
+  assert.equal(tickToMs(1440, 480, [[960, 250000]]), 1250, "MIDI defaults to 120 BPM before first tempo event");
+  assert.equal(snapToGrid(516, 480, [[0, 60000000 / 116]], 4), 517, "116 BPM quarter note");
+});
+
+test("moving a selected source note makes a tune-only copy without deleting neighbors", () => {
+  const state = { kept: new Set([0, 1]), added: [{ s: 1000, e: 1200, n: 71 }] };
+  const originalNotes = JSON.stringify(notes);
+  const moved = editTuneNote(notes, state, { i: 0 }, { s: 1000, e: 2000, n: 62 });
+  assert.deepEqual([...moved.kept], [1]);
+  assert.deepEqual(moved.added, [{ s: 1000, e: 1200, n: 71 }, { s: 1000, e: 2000, n: 62 }]);
+  assert.equal(JSON.stringify(notes), originalNotes);
+  assert.deepEqual([...state.kept], [0, 1], "the original state stays available for undo");
+  const resized = editTuneNote(notes, moved, { a: 1 }, { s: 1000, e: 2250, n: 62 });
+  assert.equal(resized.added[1].e, 2250);
+  assert.equal(moved.added[1].e, 2000);
+});
+
+test("dragging pitch stays within the supported song range", () => {
+  assert.equal(editPitch(13, -5, 0, 127), 12);
+  assert.equal(editPitch(102, 5, 0, 127), 103);
+  assert.equal(editPitch(60, 2, 48, 72), 62);
+});
 
 test("candidate disagreements flag nearby attacks with different pitches", () => {
   const drafts = [

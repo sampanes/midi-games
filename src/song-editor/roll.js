@@ -20,6 +20,76 @@ export const MIN_ADDED_MS = 80;
 // does too: a long wait for the tune (the band playing alone) is skipped.
 export const MAX_REST_MS = 2500;
 
+// Convert through the actual MIDI tempo map. The grid is measured in ticks,
+// so a tempo change changes beat spacing without shifting the beat count.
+function tempoMap(tempos) {
+  const result = [[0, 500000]];
+  for (const [tick, micros] of tempos || []) {
+    if (tick < 0 || micros <= 0) continue;
+    if (tick === 0) result[0] = [0, micros];
+    else result.push([tick, micros]);
+  }
+  return result.sort((a, b) => a[0] - b[0]);
+}
+
+export function msToTick(ms, division, tempos) {
+  const changes = tempoMap(tempos);
+  let tick = 0, elapsed = 0, micros = 500000;
+  for (const [next, tempo] of changes) {
+    const duration = (next - tick) * micros / division / 1000;
+    if (elapsed + duration >= ms) break;
+    elapsed += duration;
+    tick = next;
+    micros = tempo;
+  }
+  // Apply an initial tempo even when ms is exactly zero.
+  if (tick === 0) micros = changes[0][1];
+  return tick + Math.max(0, ms - elapsed) * division * 1000 / micros;
+}
+
+export function tickToMs(target, division, tempos) {
+  let tick = 0, elapsed = 0, micros = 500000;
+  for (const [next, tempo] of tempoMap(tempos)) {
+    if (next > target) break;
+    elapsed += (next - tick) * micros / division / 1000;
+    tick = next;
+    micros = tempo;
+  }
+  return elapsed + Math.max(0, target - tick) * micros / division / 1000;
+}
+
+// subdivisions = 4 means sixteenth notes (four per quarter-note beat).
+export function snapToGrid(ms, division, tempos, subdivisions) {
+  if (!subdivisions) return Math.max(0, Math.round(ms));
+  const grid = division / subdivisions;
+  const tick = Math.max(0, Math.round(msToTick(Math.max(0, ms), division, tempos) / grid) * grid);
+  return Math.round(tickToMs(tick, division, tempos));
+}
+
+// An edited source note becomes a handmade note in the tune; the original
+// MIDI and all other notes stay untouched. This also makes undo reversible.
+export function editTuneNote(notes, state, hit, replacement) {
+  const kept = new Set(state.kept);
+  const added = state.added.map((note) => ({ ...note }));
+  if (hit.i !== undefined) {
+    if (!kept.has(hit.i)) return state;
+    kept.delete(hit.i);
+    added.push({ ...replacement });
+  } else if (hit.a !== undefined && added[hit.a]) {
+    added[hit.a] = { ...replacement };
+  } else return state;
+  return { kept, added };
+}
+
+// Key Games packs accept MIDI pitches 12 through 103. Constrain edits before
+// they reach save/export so dragging cannot create a note that will be rejected.
+export function editPitch(pitch, delta, low, high) {
+  const min = Math.max(12, low);
+  const max = Math.min(103, high);
+  if (min > max) return Math.max(12, Math.min(103, pitch + delta));
+  return Math.max(min, Math.min(max, pitch + delta));
+}
+
 // Sorted, unique values.
 export function uniqueSorted(values) {
   return [...new Set(values)].sort((a, b) => a - b);

@@ -6,6 +6,8 @@ import { PITCH_CLASSES, pitchClass } from "../midi/pitch-classes.js";
 import {
   addNote,
   draftDifferences,
+  editTuneNote,
+  editPitch,
   dropNote,
   dropPart,
   keepNote,
@@ -15,6 +17,9 @@ import {
   onsetTimes,
   removeAdded,
   restSkip,
+  msToTick,
+  snapToGrid,
+  tickToMs,
   toggleNote,
   tuneNotes,
   uniqueSorted
@@ -33,6 +38,7 @@ const LAST_SONG_KEY = "song-editor:last";
 const MAX_MIDI_BYTES = 2_000_000;
 
 const HINTS = {
+  edit: "Drag a note to move it; drag its right edge to change its length. Drag empty space to scroll.",
   tap: "Tap a note to keep or drop it. Tap empty space or the top strip to move the start point.",
   keep: "Drag over notes to keep them (one per moment). Switch to Tap to scroll.",
   drop: "Drag over notes to drop them. Switch to Tap to scroll.",
@@ -60,9 +66,11 @@ const app = {
   undo: [],
   dirty: false,
   disputes: [],
-  mode: "tap",
+  mode: "edit",
+  gridOverride: null,
+  gridSnap: 4,
   listen: "tune",
-  zoomIndex: 5,
+  zoomIndex: 8,
   rowH: 14,
   low: 48,
   high: 84,
@@ -178,6 +186,18 @@ const xOf = (t) => GUTTER + t * zoom() - scroller.scrollLeft;
 const yOf = (n) => RULER + (app.high - n) * app.rowH - scroller.scrollTop;
 const timeAt = (x) => (x - GUTTER + scroller.scrollLeft) / zoom();
 const noteAtY = (y) => app.high - Math.floor((y - RULER + scroller.scrollTop) / app.rowH);
+const gridDivision = () => app.song?.division || 480;
+const gridTempos = () => app.gridOverride === null
+  ? (app.song?.tempos || []) : [[0, 60000000 / app.gridOverride]];
+const snapTime = (t) => snapToGrid(t, gridDivision(), gridTempos(), app.gridSnap);
+const minimumEnd = (start) => {
+  if (!app.gridSnap) return start + 20;
+  const division = gridDivision();
+  const tempos = gridTempos();
+  const step = division / app.gridSnap;
+  const tick = (Math.floor(msToTick(start, division, tempos) / step + 1e-9) + 1) * step;
+  return Math.max(start + 1, Math.round(tickToMs(tick, division, tempos)));
+};
 
 function contentSize() {
   return {
@@ -193,7 +213,7 @@ function resize() {
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
   const rows = app.high - app.low + 1;
-  app.rowH = Math.max(MIN_ROW, Math.min(MAX_ROW, Math.floor((rect.height - RULER) / rows)));
+  app.rowH = app.mode === "edit" ? 30 : Math.max(MIN_ROW, Math.min(MAX_ROW, Math.floor((rect.height - RULER) / rows)));
   const size = contentSize();
   spacer.style.width = `${size.w}px`;
   spacer.style.height = `${size.h}px`;
@@ -253,12 +273,21 @@ function draw() {
     }
   }
 
-  // Second lines.
+  // Beat lines reflect the MIDI tempo map (or the chosen grid BPM).
   const t0 = Math.max(0, timeAt(GUTTER));
   const t1 = timeAt(w);
-  const step = zoom() < 0.04 ? 5000 : 1000;
+  const division = gridDivision();
+  const tempos = gridTempos();
+  let subdivision = app.gridSnap || 1;
+  let tickStep = division / subdivision;
+  while (tickToMs(msToTick(t0, division, tempos) + tickStep, division, tempos) - t0 < 8 / zoom()) {
+    tickStep *= 2;
+  }
   ctx.fillStyle = "#2b2438";
-  for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
+  const firstTick = Math.ceil(msToTick(t0, division, tempos) / tickStep) * tickStep;
+  for (let tick = firstTick; ; tick += tickStep) {
+    const t = tickToMs(tick, division, tempos);
+    if (t > t1) break;
     ctx.fillRect(Math.round(xOf(t)), RULER, 1, h - RULER);
   }
 
@@ -284,6 +313,10 @@ function draw() {
     ctx.strokeStyle = note.i === null ? "#ffffff" : "rgba(0, 0, 0, 0.55)";
     ctx.lineWidth = note.i === null ? 2 : 1;
     ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+    if (app.mode === "edit" && r.w >= 9) {
+      ctx.fillStyle = "rgba(255,255,255,0.8)";
+      ctx.fillRect(r.x + r.w - 3, r.y + 2, 2, Math.max(2, r.h - 4));
+    }
   }
 
   // Start point, and the playhead while playing.
@@ -387,6 +420,19 @@ function noteAt(px, py, slop) {
   return best;
 }
 
+// Editing applies only to notes already in the tune, never background tracks.
+function editableNoteAt(px, py) {
+  const notes = tuneList();
+  for (let k = notes.length - 1; k >= 0; k--) {
+    const note = notes[k];
+    const r = noteRect(note.s, note.e, note.n);
+    if (px < r.x - 2 || px > r.x + r.w + 3 || py < r.y - 2 || py > r.y + r.h + 2) continue;
+    const edge = Math.min(14, Math.max(5, r.w * 0.3));
+    return { note, hit: note.i === null ? { a: note.a } : { i: note.i }, resize: px >= r.x + r.w - edge };
+  }
+  return null;
+}
+
 // ---------- touches on the roll ----------
 
 let press = null;
@@ -400,6 +446,15 @@ function onRollDown(event) {
   if (!app.song) return;
   const p = local(event);
   press = { id: event.pointerId, x: p.x, y: p.y, time: performance.now(), moved: false, last: p };
+  if (app.mode === "edit") {
+    event.preventDefault();
+    scroller.setPointerCapture(event.pointerId);
+    press.edit = p.y > RULER && p.x > GUTTER ? editableNoteAt(p.x, p.y) : null;
+    press.before = app.tune;
+    press.scrollLeft = scroller.scrollLeft;
+    press.scrollTop = scroller.scrollTop;
+    return;
+  }
   if ((app.mode === "keep" || app.mode === "drop") && p.y > RULER) {
     scroller.setPointerCapture(event.pointerId);
     press.brush = true;
@@ -412,7 +467,34 @@ function onRollDown(event) {
 function onRollMove(event) {
   if (!press || press.id !== event.pointerId) return;
   const p = local(event);
-  if (Math.hypot(p.x - press.x, p.y - press.y) > 10) press.moved = true;
+  if (Math.hypot(p.x - press.x, p.y - press.y) > (app.mode === "edit" ? 3 : 10)) press.moved = true;
+  if (app.mode === "edit") {
+    if (!press.moved) return;
+    if (!press.edit) {
+      scroller.scrollLeft = press.scrollLeft - (p.x - press.x);
+      scroller.scrollTop = press.scrollTop - (p.y - press.y);
+      return;
+    }
+    const { note, hit, resize: resizing } = press.edit;
+    const dx = p.x - press.x;
+    let replacement;
+    if (resizing) {
+      const end = Math.min(86399999, Math.max(minimumEnd(note.s), snapTime(note.e + dx / zoom())));
+      replacement = { s: note.s, e: end, n: note.n };
+    } else {
+      const start = Math.min(86399998 - (note.e - note.s), Math.max(0, Math.abs(dx) < 4 ? note.s : snapTime(note.s + dx / zoom())));
+      const pitch = editPitch(note.n, Math.round((press.y - p.y) / app.rowH), app.low, app.high);
+      replacement = { s: start, e: start + note.e - note.s, n: pitch };
+    }
+    press.changed = replacement.s !== note.s || replacement.e !== note.e || replacement.n !== note.n;
+    app.tune = press.changed ? editTuneNote(app.notes, press.before, hit, replacement) : press.before;
+    if (replacement.e > app.duration) {
+      app.duration = replacement.e;
+      spacer.style.width = `${contentSize().w}px`;
+    }
+    render();
+    return;
+  }
   if (!press.brush) return;
   // Fill in between move events so a fast drag does not skip notes.
   const steps = Math.max(1, Math.ceil(Math.hypot(p.x - press.last.x, p.y - press.last.y) / 5));
@@ -448,6 +530,17 @@ function onRollUp(event) {
   if (!press || press.id !== event.pointerId) return;
   const done = press;
   press = null;
+  if (app.mode === "edit") {
+    if (done.changed) {
+      app.undo.push(done.before);
+      if (app.undo.length > 300) app.undo.shift();
+      app.dirty = true;
+      updateChrome();
+    } else if (!done.moved && !done.edit) {
+      moveCursor(Math.max(0, timeAt(local(event).x)));
+    }
+    return;
+  }
   if (done.brush) {
     if (done.changed) {
       app.undo.push(done.before);
@@ -461,6 +554,10 @@ function onRollUp(event) {
 
 function onRollCancel(event) {
   if (press && press.id === event.pointerId) {
+    if (app.mode === "edit" && press.changed) {
+      app.tune = press.before;
+      render();
+    }
     if (press.brush && press.changed) app.undo.push(press.before);
     press = null;
   }
@@ -751,6 +848,26 @@ async function loadSongs() {
   renderSongList();
 }
 
+function gridKey() { return `song-editor:grid:${app.song?.id || ""}`; }
+
+function saveGridSettings() {
+  if (!app.song) return;
+  try {
+    localStorage.setItem(gridKey(), JSON.stringify({ bpm: app.gridOverride, snap: app.gridSnap }));
+  } catch { /* private window */ }
+}
+
+function loadGridSettings(song) {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(gridKey())) || {}; } catch { /* private window */ }
+  app.gridOverride = Number.isFinite(saved.bpm) && saved.bpm >= 20 && saved.bpm <= 400 ? saved.bpm : null;
+  app.gridSnap = [0, 1, 2, 4].includes(saved.snap) ? saved.snap : 4;
+  const tempo = (song.tempos || []).filter(([tick]) => tick === 0).at(-1)?.[1] || 500000;
+  $("gridBpm").value = String(app.gridOverride ?? Math.round(6000000000 / tempo) / 100);
+  $("gridSnap").value = String(app.gridSnap);
+  $("midiTempo").disabled = app.gridOverride === null;
+}
+
 let opening = 0;
 async function openSong(id) {
   const request = ++opening;
@@ -762,10 +879,11 @@ async function openSong(id) {
     if (request !== opening) return;
     toast(`Could not open it: ${error.message}`, true);
     if (!app.song) $("songButton").click();
-    return;
+    return false;
   }
   if (request !== opening) return;
   app.song = song;
+  loadGridSettings(song);
   app.notes = song.notes;
   app.order = song.notes.map((_, i) => i).sort((a, b) => song.notes[a][0] - song.notes[b][0]);
   app.starts = app.order.map((i) => song.notes[i][0]);
@@ -803,6 +921,7 @@ async function openSong(id) {
   else scroller.scrollTop = 0;
   updateChrome();
   render();
+  return true;
 }
 
 function updateChrome() {
@@ -832,7 +951,9 @@ function openSave() {
     option.value = group;
     list.appendChild(option);
   }
-  $("saveNote").textContent = song.source === "downloads"
+  $("saveNote").textContent = song.source === "practice"
+    ? "Saving updates this practice song."
+    : song.source === "downloads"
     ? "Saving keeps a copy of this MIDI in your song library."
     : song.source === "samples"
       ? "Saving creates your own version of this sample."
@@ -877,14 +998,16 @@ async function saveTune(exportPack) {
   };
   $("saveConfirm").disabled = true;
   $("saveExport").disabled = true;
+  let saved = false;
   try {
     const result = await getJson(`/api/save?id=${encodeURIComponent(song.id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
+    saved = true;
     song.id = result.id;
-    song.source = "songs";
+    song.source = result.source || "songs";
     song.file = result.file;
     song.revision = result.revision;
     song.exportable = true;
@@ -893,14 +1016,31 @@ async function saveTune(exportPack) {
     song.saved = { kept: body.kept, added: body.added };
     app.dirty = false;
     try { localStorage.setItem(LAST_SONG_KEY, song.id); } catch { /* private window */ }
+    if (song.source === "practice") {
+      // This source was rewritten, so its file-note indices may have changed.
+      // Reload before allowing another save; otherwise a second save could
+      // apply stale indices to the wrong notes.
+      const position = { x: scroller.scrollLeft, y: scroller.scrollTop, cursor: app.cursor };
+      const reopened = await openSong(song.id);
+      if (!reopened) {
+        app.song = null;
+        updateChrome();
+        throw new Error("Could not reload. Reopen the song before editing again.");
+      }
+      scroller.scrollLeft = position.x;
+      scroller.scrollTop = position.y;
+      app.cursor = position.cursor;
+      render();
+    }
     hideSheets();
     updateChrome();
     if (result.pack) downloadPack(result.pack, result.pack.songs[0].id);
     const bass = result.left ? ` Added ${result.left} left-hand notes.` : "";
-    toast((result.pack ? "Saved and exported." : `Saved ${result.notes} notes.`) + bass);
+    if (result.exportError) toast(`Saved, but export failed: ${result.exportError}`, true);
+    else toast((result.pack ? "Saved and exported." : `Saved ${result.notes} notes.`) + bass);
     loadSongs().catch(() => {});
   } catch (error) {
-    toast(`Not saved: ${error.message}`, true);
+    toast(`${saved ? "Saved, but" : "Not saved:"} ${error.message}`, true);
   } finally {
     $("saveConfirm").disabled = false;
     $("saveExport").disabled = false;
@@ -948,10 +1088,10 @@ function hideSheets() {
 
 // Songs not yet in the songs folder are listed under where they are, after
 // the song groups.
-const SOURCE_HEADS = ["Samples", "Downloads"];
+const SOURCE_HEADS = ["Practice songs", "Samples", "Downloads"];
 
 function sourceHead(song) {
-  return { samples: "Samples", downloads: "Downloads" }[song.source] || "";
+  return { practice: "Practice songs", samples: "Samples", downloads: "Downloads" }[song.source] || "";
 }
 
 function renderSongList() {
@@ -1095,7 +1235,10 @@ function setMode(mode) {
   app.mode = mode;
   for (const b of document.querySelectorAll("#modes button")) b.classList.toggle("on", b.dataset.mode === mode);
   scroller.classList.toggle("brush", mode === "keep" || mode === "drop");
+  scroller.classList.toggle("edit", mode === "edit");
+  document.body.classList.toggle("edit-mode", mode === "edit");
   $("hint").textContent = HINTS[mode];
+  resize();
 }
 
 // ---------- wiring ----------
@@ -1125,6 +1268,31 @@ $("playButton").addEventListener("click", () => (app.playing ? stop() : play()))
 $("undoButton").addEventListener("click", undo);
 $("zoomIn").addEventListener("click", () => setZoom(app.zoomIndex + 1));
 $("zoomOut").addEventListener("click", () => setZoom(app.zoomIndex - 1));
+$("gridBpm").addEventListener("change", (event) => {
+  const bpm = Number(event.target.value);
+  if (!Number.isFinite(bpm) || bpm < 20 || bpm > 400) {
+    event.target.value = String(app.gridOverride || 120);
+    toast("Choose a grid BPM between 20 and 400.", true);
+    return;
+  }
+  app.gridOverride = bpm;
+  $("midiTempo").disabled = false;
+  saveGridSettings();
+  render();
+});
+$("gridSnap").addEventListener("change", (event) => {
+  app.gridSnap = Number(event.target.value);
+  saveGridSettings();
+  render();
+});
+$("midiTempo").addEventListener("click", () => {
+  app.gridOverride = null;
+  const tempo = (app.song?.tempos || []).filter(([tick]) => tick === 0).at(-1)?.[1] || 500000;
+  $("gridBpm").value = String(Math.round(6000000000 / tempo) / 100);
+  $("midiTempo").disabled = true;
+  saveGridSettings();
+  render();
+});
 $("partsButton").addEventListener("click", () => {
   renderParts();
   showSheet("partsSheet");
@@ -1188,7 +1356,7 @@ window.addEventListener("beforeunload", (event) => {
 });
 new ResizeObserver(resize).observe($("rollWrap"));
 
-setMode("tap");
+setMode("edit");
 buildPiano();
 updateChrome();
 // ?song=songs/name.mid opens that song; otherwise the last one opened.

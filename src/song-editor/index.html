@@ -31,11 +31,17 @@
   </nav>
 
   <nav class="bar seg modes" id="modes" role="group" aria-label="What a touch does">
-    <button type="button" data-mode="tap" class="on">Tap</button>
+    <button type="button" data-mode="edit" class="on">Edit</button>
+    <button type="button" data-mode="tap">Tap</button>
     <button type="button" data-mode="keep">Keep</button>
     <button type="button" data-mode="drop">Drop</button>
     <button type="button" data-mode="add">Add</button>
   </nav>
+  <div class="bar grid-controls">
+    <label>BPM (grid) <input id="gridBpm" type="number" min="20" max="400" step="0.01" value="120" inputmode="decimal"></label>
+    <label>Snap <select id="gridSnap"><option value="4">1/16</option><option value="2">1/8</option><option value="1">Beat</option><option value="0">Off</option></select></label>
+    <button id="midiTempo" type="button">Use song tempo</button>
+  </div>
   <div id="hint" class="hint"></div>
 
   <main id="rollWrap" class="roll-wrap">

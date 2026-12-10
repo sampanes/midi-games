@@ -104,9 +104,26 @@ class SongEditorTest(unittest.TestCase):
         self.assertEqual(len(song["notes"]), 16)
         self.assertEqual([p["drums"] for p in song["parts"]], [False, True])
         self.assertEqual(song["lyrics"], [[500, "la"], [1500, "lo"]])
+        self.assertEqual(song["division"], DIVISION)
+        self.assertEqual(song["tempos"], [[0, 500000]])
         # The auto pick is the top of each chord.
         self.assertEqual([song["notes"][i][2] for i in song["auto"]], [67, 67, 67, 67])
         self.assertIsNone(song["saved"])
+
+    def test_load_exposes_tempo_changes_in_absolute_midi_ticks(self):
+        # The first tempo appears after tick 0, so the standard MIDI default
+        # applies before it. The second change lands halfway through a beat.
+        events = note(0, DIVISION * 4, 60)
+        events += [(DIVISION, b"\xff\x51\x03\x06\x1a\x80"),
+                   (DIVISION * 2 + DIVISION // 2, b"\xff\x51\x03\x07\xa1\x20")]
+        header = b"MThd" + struct.pack(">IHHH", 6, 0, 1, DIVISION)
+        with open(os.path.join(self.songs, "changing-tempo.mid"), "wb") as handle:
+            handle.write(header + track(events))
+        song = editor.load_song("songs/changing-tempo.mid")
+        self.assertEqual(song["division"], DIVISION)
+        self.assertEqual(song["tempos"], [[480, 400000], [1200, 500000]])
+        # Notes remain in elapsed milliseconds for existing editor clients.
+        self.assertEqual(song["notes"][0][:2], [0, 1850])
 
     def test_save_and_load_back(self):
         song = editor.load_song("songs/test-tune.mid")

@@ -100,6 +100,112 @@ def song_files():
     return files
 
 
+def practice_files():
+    """Editable generated songs with a matching, single-melody guide.
+
+    IDs use the same stem Key Games uses for favorites.  Files with a
+    different guide are intentionally excluded: editing their melody must
+    not silently replace a separately arranged practice part.
+    """
+    files = {}
+    folder = Path(OUT_DIR)
+    if not folder.is_dir():
+        return files
+    for path in sorted(folder.glob('*.json')):
+        if packs.song_id(path.stem) != path.stem:
+            continue
+        try:
+            song = json.loads(path.read_text(encoding='utf-8'))
+            guide = json.loads(path.with_suffix('.roll').read_text(encoding='utf-8'))
+            if not guide.get('practice') or guide.get('notes') != song.get('notes'):
+                continue
+            packs.check_label(song.get('title'), 'song title', 180)
+            packs.check_notes(song.get('notes'), 'song notes', required=True)
+        except (OSError, ValueError, TypeError, AttributeError):
+            continue
+        files['practice/' + path.stem] = path
+    return files
+
+
+def practice_revision(path):
+    digest = hashlib.sha256()
+    for item in (path, path.with_suffix('.roll')):
+        digest.update(item.read_bytes())
+    return digest.hexdigest()
+
+
+def load_practice(song_id):
+    path = practice_files().get(song_id)
+    if path is None:
+        raise KeyError(song_id)
+    song = json.loads(path.read_text(encoding='utf-8'))
+    notes = [[at, at + length, pitch, 0] for pitch, at, length in song['notes']]
+    tempo_path = Path(SONG_DIR) / 'editor-tempos.json'
+    try:
+        bpm = json.loads(tempo_path.read_text(encoding='utf-8')).get(song_id)
+    except (OSError, ValueError, AttributeError):
+        bpm = None
+    tempos = [[0, round(60_000_000 / bpm)]] if type(bpm) in (int, float) and 20 <= bpm <= 400 else []
+    return {
+        'id': song_id, 'source': 'practice', 'file': path.name,
+        'title': song['title'], 'group': song.get('group', 'Songs'),
+        'groups': sorted({'Songs', song.get('group', 'Songs')}),
+        'parts': [{'track': 0, 'channel': 1, 'name': 'Practice melody',
+                   'instrument': 'piano', 'drums': False, 'count': len(notes)}],
+        'notes': notes, 'lyrics': [], 'auto': list(range(len(notes))),
+        'saved': {'kept': list(range(len(notes))), 'added': []},
+        'drafts': [], 'learn_part': 'piano', 'revision': practice_revision(path),
+        'exportable': True, 'division': 480, 'tempos': tempos,
+    }
+
+
+def save_practice(song_id, body):
+    path = practice_files().get(song_id)
+    if path is None:
+        raise KeyError(song_id)
+    if body.get('revision') != practice_revision(path):
+        raise ValueError('The song changed since you opened it. Reopen it before saving.')
+    song = json.loads(path.read_text(encoding='utf-8'))
+    guide_path = path.with_suffix('.roll')
+    guide = json.loads(guide_path.read_text(encoding='utf-8'))
+    original = song['notes']
+    notes = []
+    for index in body.get('kept', []):
+        if type(index) is not int or not 0 <= index < len(original):
+            raise ValueError('A selected note is no longer in this song.')
+        notes.append(original[index][:])
+    for start, end, pitch in body.get('added', []):
+        if any(type(value) is not int for value in (start, end, pitch)):
+            raise ValueError('An edited note has invalid pitch or timing.')
+        notes.append([pitch, start, end - start])
+    notes.sort(key=lambda n: (n[1], n[0]))
+    packs.check_notes(notes, 'the song tune', required=True)
+    for field, limit in (('title', 180), ('group', 80)):
+        value = body.get(field, song.get(field, 'Songs'))
+        packs.check_label(value, field, limit)
+        song[field] = value.strip()
+    song['notes'] = notes
+    guide['notes'] = notes
+
+    # Keep an untouched, timestamped copy before each save. The MIDI files and
+    # other arrangements are never written by this path.
+    history = Path(SONG_DIR) / 'editor-history' / path.stem
+    history.mkdir(parents=True, exist_ok=True)
+    backup = Path(tempfile.mkdtemp(prefix='before-', dir=history))
+    shutil.copy2(path, backup / path.name)
+    shutil.copy2(guide_path, backup / guide_path.name)
+    try:
+        write_json(guide_path, guide)
+        write_json(path, song)
+    except BaseException:
+        shutil.copy2(backup / guide_path.name, guide_path)
+        shutil.copy2(backup / path.name, path)
+        raise
+    return {'id': song_id, 'source': 'practice', 'file': path.name,
+            'notes': len(notes), 'left': len(guide.get('left', [])),
+            'revision': practice_revision(path)}
+
+
 def song_title(song_id, picks):
     name = song_id.split("/")[-1]
     if song_id.startswith("songs/"):
@@ -138,6 +244,11 @@ def list_songs():
             "group": song_group(song_id, picks) if source == "songs" else "",
             "edited": edited,
         })
+    for song_id, path in practice_files().items():
+        song = json.loads(path.read_text(encoding='utf-8'))
+        songs.append({'id': song_id, 'source': 'practice', 'file': path.name,
+                      'title': song['title'], 'group': song.get('group', 'Songs'),
+                      'edited': True})
     return {"songs": songs}
 
 
@@ -183,6 +294,8 @@ def lyric_text(text):
 
 def generated_song(song_id):
     source, name = song_id.split('/', 1)
+    if source == 'practice':
+        return practice_files().get(song_id)
     folder = {'songs': OUT_DIR, 'samples': BUILTIN_DIR}.get(source)
     if folder is None:
         return None
@@ -268,6 +381,8 @@ def candidate_lines(division, tracks, parts, index_of, automatic, recipe, progra
 
 
 def load_song(song_id):
+    if song_id.startswith('practice/'):
+        return load_practice(song_id)
     path = song_files().get(song_id)
     if path is None:
         raise KeyError(song_id)
@@ -331,6 +446,11 @@ def load_song(song_id):
         "title": song_title(song_id, picks),
         "group": song_group(song_id, picks),
         "groups": groups,
+        # Preserve the MIDI tick grid and every tempo change so an editor can
+        # snap notes to musical beats even when the tempo changes mid-song.
+        # With no event at tick zero, MIDI's default is 500000 us per beat.
+        "division": division,
+        "tempos": [[tick, tempo] for tick, tempo in tempos],
         "parts": part_list,
         "notes": [[ms(start), ms(end), note, keys.index(key)] for key, start, end, note in notes],
         "lyrics": [[ms(tick), lyric_text(text)] for tick, text in lyrics if lyric_text(text)],
@@ -427,6 +547,8 @@ def import_midi(filename, contents):
 
 
 def save_song(song_id, body):
+    if song_id.startswith('practice/'):
+        return save_practice(song_id, body)
     path = song_files().get(song_id)
     if path is None:
         raise KeyError(song_id)
@@ -530,14 +652,18 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         try:
             if url.path == "/api/songs":
-                return self.send_json(200, list_songs())
+                with WRITE_LOCK:
+                    result = list_songs()
+                return self.send_json(200, result)
             if url.path == "/api/song":
-                return self.send_json(200, load_song(query.get("id", [""])[0]))
+                with WRITE_LOCK:
+                    result = load_song(query.get("id", [""])[0])
+                return self.send_json(200, result)
             if url.path == '/api/pack':
                 song_id = query.get('id', [''])[0]
                 with WRITE_LOCK:
                     if song_id:
-                        if song_id not in song_files() or not (path := generated_song(song_id)):
+                        if (song_id not in song_files() and song_id not in practice_files()) or not (path := generated_song(song_id)):
                             raise KeyError(song_id)
                         paths = [path]
                     else:
@@ -575,7 +701,12 @@ class Handler(BaseHTTPRequestHandler):
             with WRITE_LOCK:
                 response = save_song(query.get('id', [''])[0], body)
                 if body.get('export'):
-                    response['pack'] = packs.make_pack([generated_song(response['id'])])
+                    try:
+                        response['pack'] = packs.make_pack([generated_song(response['id'])])
+                    except Exception as error:
+                        # Saving already succeeded. Report export separately so
+                        # the browser reloads the saved notes and can retry.
+                        response['exportError'] = str(error)
             return self.send_json(200, response)
         except KeyError:
             return self.send_json(404, {"error": "no such song"})

@@ -484,10 +484,14 @@ Brave, `-Pc` to open it on the PC too). `scripts\song-editor-status.bat`
 says whether it is running; `scripts\stop-song-editor.bat` stops it.
 
 The page lists the MIDI files in `private/songs`, the samples and your
-Downloads folder and shows a song as a piano roll: every note of every part in grey,
-the tune in color (the script's pick, until you save your own).
+Downloads folder, plus compatible local practice songs, and shows a song as a
+piano roll: every note of every part in grey, the tune in color.
 
 - Drop a MIDI on the page or choose **Import MIDI** in the song picker.
+- **Edit**: drag a colored note to change its time or pitch; drag its right
+  edge to change its length. Drag empty space to scroll. Set the BPM and snap
+  to sixteenth notes, eighth notes, beats, or turn snapping off. The MIDI's
+  tempo map is used by default, including tempo changes. Undo reverses a drag.
 - Use **Parts → Part to learn** to choose **Sung melody** or **Piano part**
   for each song. The editor filters its suggestions and remembers the choice
   when you save. Try a reviewed phrase or a suggested track. **Next difference**
@@ -507,6 +511,9 @@ the tune in color (the script's pick, until you save your own).
 
 Save writes the chosen notes to `private/songs/canon/<name>.json` and regenerates
 the local song assets. **Save & export** also downloads a `.keygames.json` file.
+For a local practice song, Save updates its song and guide together and keeps
+a backup under `private/songs/editor-history/`; the original MIDI is unchanged.
+An already-installed app needs the exported pack imported to receive edits.
 Under **Practice guide**, **Automatic** keeps an existing reviewed guide or
 generates a right-hand guide. Choose **Right hand + occasional bass** for a new
 two-hand guide with a few low notes from the source MIDI.
