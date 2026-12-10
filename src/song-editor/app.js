@@ -1086,9 +1086,15 @@ function hideSheets() {
   for (const sheet of document.querySelectorAll(".sheet")) sheet.hidden = true;
 }
 
-// Songs not yet in the songs folder are listed under where they are, after
-// the song groups.
-const SOURCE_HEADS = ["Practice songs", "Samples", "Downloads"];
+// Practice songs are the user's playable drafts; put them first so they are
+// easy to distinguish from older MIDI arrangements with similar titles.
+// Samples and Downloads come after the user's other song groups.
+function sourceRank(head) {
+  if (head === "Practice songs") return -1;
+  if (head === "Samples") return 1;
+  if (head === "Downloads") return 2;
+  return 0;
+}
 
 function sourceHead(song) {
   return { practice: "Practice songs", samples: "Samples", downloads: "Downloads" }[song.source] || "";
@@ -1098,15 +1104,14 @@ function renderSongList() {
   const list = $("songList");
   const query = $("songSearch").value.trim().toLowerCase();
   list.textContent = "";
-  const match = (s) => !query || `${s.title} ${s.file} ${s.group}`.toLowerCase().includes(query);
+  const match = (s) => !query || `${s.title} ${s.file} ${s.group} ${sourceHead(s)}`.toLowerCase().includes(query);
   const groups = new Map();
   for (const song of app.songs.filter(match)) {
     const head = sourceHead(song) || song.group;
     if (!groups.has(head)) groups.set(head, []);
     groups.get(head).push(song);
   }
-  const last = (head) => SOURCE_HEADS.indexOf(head);
-  const heads = [...groups.keys()].sort((a, b) => last(a) - last(b) || a.localeCompare(b));
+  const heads = [...groups.keys()].sort((a, b) => sourceRank(a) - sourceRank(b) || a.localeCompare(b));
   for (const head of heads) {
     const title = document.createElement("div");
     title.className = "group-head";
@@ -1118,10 +1123,13 @@ function renderSongList() {
       row.className = "song-row";
       const name = document.createElement("span");
       name.textContent = song.title;
-      if (song.edited) {
+      const kind = song.source === "practice" ? "practice song"
+        : song.source === "songs" ? "MIDI file"
+        : song.edited ? "edited" : "";
+      if (kind) {
         const badge = document.createElement("span");
         badge.className = "badge";
-        badge.textContent = "edited";
+        badge.textContent = kind;
         name.appendChild(badge);
       }
       const file = document.createElement("span");
