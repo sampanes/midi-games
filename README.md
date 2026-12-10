@@ -488,10 +488,11 @@ Downloads folder, plus compatible local practice songs, and shows a song as a
 piano roll: every note of every part in grey, the tune in color.
 
 - Drop a MIDI on the page or choose **Import MIDI** in the song picker.
-- **Edit**: drag a colored note to change its time or pitch; drag its right
-  edge to change its length. Drag empty space to scroll. Set the BPM and snap
-  to sixteenth notes, eighth notes, beats, or turn snapping off. The MIDI's
-  tempo map is used by default, including tempo changes. Undo reverses a drag.
+- **Edit**: click empty space to add a note. Drag a colored note to change its
+  time or pitch; drag its right edge to change its length. Drag empty space
+  to scroll. Set BPM and snap to sixteenth notes, eighth notes, beats, or turn
+  snapping off. The MIDI's tempo map is used by default, including tempo
+  changes. Undo reverses an edit; Drop removes a note.
 - Use **Parts → Part to learn** to choose **Sung melody** or **Piano part**
   for each song. The editor filters its suggestions and remembers the choice
   when you save. Try a reviewed phrase or a suggested track. **Next difference**
@@ -499,13 +500,10 @@ piano roll: every note of every part in grey, the tune in color.
 - Tap: tap a note to keep it in the tune or drop it. The tune is one note at
   a time, so keeping a chord note drops whatever the tune had there.
 - Keep / Drop: drag across notes to keep or drop many at once.
-- Add: for a tune that is only sung over chords. Tap a spot or press a key
-  (on screen, on the computer as in Key Games, or on a MIDI keyboard). The
-  note starts on the nearest lyric syllable or note start in the song and
-  lasts until the next tune note (or syllable), no longer than the chord
-  under it, so nothing needs dragging. When stopped, each key press moves
-  the start point on to the next syllable, so a line can be typed in note by
-  note; while playing, notes land where you play them.
+- Add: tap an empty spot or press a key (on screen, on the computer as in Key
+  Games, or on a MIDI keyboard). New notes use the BPM grid and start one beat
+  long; existing notes remain in place. When stopped, each key press advances
+  to the next grid position; while playing, notes land where you play them.
 - Play plays the tune, or All plays the tune over the rest of the song.
   Parts shows and hides parts and keeps or drops a whole part.
 

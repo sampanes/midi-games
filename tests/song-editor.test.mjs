@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_ADDED_MS,
   addNote,
+  addGridNote,
   draftDifferences,
   editTuneNote,
   editPitch,
@@ -10,6 +11,7 @@ import {
   keepNote,
   keepPart,
   nextStep,
+  nextGridStep,
   msToTick,
   onsetTimes,
   restSkip,
@@ -41,6 +43,33 @@ test("beat snapping follows tempo changes and can be turned off", () => {
   assert.equal(snapToGrid(260, 480, [], 4), 250);
   assert.equal(tickToMs(1440, 480, [[960, 250000]]), 1250, "MIDI defaults to 120 BPM before first tempo event");
   assert.equal(snapToGrid(516, 480, [[0, 60000000 / 116]], 4), 517, "116 BPM quarter note");
+});
+
+test("new grid notes keep the existing tune, including notes at the same time", () => {
+  const state = { kept: new Set([0, 1]), added: [{ s: 0, e: 200, n: 71 }] };
+  const config = { division: 480, tempos: [[0, 60000000 / 116]], subdivisions: 4 };
+  const added = addGridNote(state, 62, 128, config);
+  assert.equal(added.start, 129);
+  assert.equal(added.end, 646);
+  assert.deepEqual([...added.state.kept], [0, 1]);
+  assert.deepEqual(added.state.added, [{ s: 0, e: 200, n: 71 }, { s: 129, e: 646, n: 62 }]);
+  assert.deepEqual(state.added, [{ s: 0, e: 200, n: 71 }], "undo retains the previous state");
+  const overlap = addGridNote(added.state, 65, 130, config);
+  assert.equal(overlap.start, 129);
+  assert.equal(overlap.state.added.length, 3, "placing a second pitch never replaces the first");
+  assert.deepEqual([...overlap.state.kept], [0, 1]);
+  assert.equal(addGridNote(state, 11, 130, config), null);
+  assert.equal(addGridNote(state, 104, 130, config), null);
+});
+
+test("unsnapped insertion and keyboard entry respect the tempo grid", () => {
+  const tempos = [[0, 60000000 / 116]];
+  const unsnapped = addGridNote(empty, 60, 137, { division: 480, tempos, subdivisions: 0 });
+  assert.equal(unsnapped.start, 137);
+  assert.equal(unsnapped.end, 654);
+  assert.equal(nextGridStep(517, 480, tempos, 4), 647, "rounded grid positions must still advance");
+  assert.equal(nextGridStep(129, 480, tempos, 4), 259);
+  assert.equal(nextGridStep(517, 480, tempos, 0), 1034);
 });
 
 test("moving a selected source note makes a tune-only copy without deleting neighbors", () => {

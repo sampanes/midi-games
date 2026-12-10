@@ -66,6 +66,29 @@ export function snapToGrid(ms, division, tempos, subdivisions) {
   return Math.round(tickToMs(tick, division, tempos));
 }
 
+// Add a new independent note, leaving every existing note in place. Its
+// position uses the same grid as dragging; its initial length is one beat.
+// Starting at a precise unsnapped time is possible when the grid is off.
+export function addGridNote(state, pitch, time, { division, tempos, subdivisions }) {
+  if (!Number.isInteger(pitch) || pitch < 12 || pitch > 103 || !Number.isFinite(time)) return null;
+  const start = Math.min(86399998, snapToGrid(time, division, tempos, subdivisions));
+  const beatEnd = tickToMs(msToTick(start, division, tempos) + division, division, tempos);
+  const end = Math.min(86399999, Math.max(start + 1, Math.round(beatEnd)));
+  const note = { s: start, e: end, n: pitch };
+  return { state: { kept: new Set(state.kept), added: [...state.added, note] }, start, end };
+}
+
+// Step entry on a piano key advances by the current grid, or a beat if off.
+export function nextGridStep(start, division, tempos, subdivisions) {
+  const step = division / (subdivisions || 1);
+  const current = msToTick(start, division, tempos);
+  let next = Math.floor(current / step) * step + step;
+  // Integer millisecond timestamps can lie just below their exact grid tick.
+  // Always advance past the current displayed millisecond.
+  while (Math.round(tickToMs(next, division, tempos)) <= start) next += step;
+  return Math.round(tickToMs(next, division, tempos));
+}
+
 // An edited source note becomes a handmade note in the tune; the original
 // MIDI and all other notes stay untouched. This also makes undo reversible.
 export function editTuneNote(notes, state, hit, replacement) {

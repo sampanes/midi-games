@@ -4,7 +4,7 @@
 
 import { PITCH_CLASSES, pitchClass } from "../midi/pitch-classes.js";
 import {
-  addNote,
+  addGridNote,
   draftDifferences,
   editTuneNote,
   editPitch,
@@ -13,7 +13,7 @@ import {
   keepNote,
   keepPart,
   lowerBound,
-  nextStep,
+  nextGridStep,
   onsetTimes,
   removeAdded,
   restSkip,
@@ -38,11 +38,11 @@ const LAST_SONG_KEY = "song-editor:last";
 const MAX_MIDI_BYTES = 2_000_000;
 
 const HINTS = {
-  edit: "Drag a note to move it; drag its right edge to change its length. Drag empty space to scroll.",
+  edit: "Tap empty space to add a note. Drag notes or their right edges to edit; drag empty space to scroll.",
   tap: "Tap a note to keep or drop it. Tap empty space or the top strip to move the start point.",
   keep: "Drag over notes to keep them (one per moment). Switch to Tap to scroll.",
-  drop: "Drag over notes to drop them. Switch to Tap to scroll.",
-  add: "Tap a spot or press keys: notes land on the song's own beats and syllables."
+  drop: "Tap or drag over notes to remove them. Undo brings them back.",
+  add: "Tap empty space or press keys to add a note on the BPM grid. Use Drop to remove notes."
 };
 
 const $ = (id) => document.getElementById(id);
@@ -164,10 +164,6 @@ function undo() {
   render();
 }
 
-function addContext() {
-  return { onsets: app.onsets, lyrics: app.lyrics, hidden: app.hidden };
-}
-
 function tuneList() {
   return tuneNotes(app.notes, app.tune.kept, app.tune.added);
 }
@@ -206,6 +202,33 @@ function contentSize() {
   };
 }
 
+function insertNote(pitch, time) {
+  const result = addGridNote(app.tune, pitch, time, {
+    division: gridDivision(), tempos: gridTempos(), subdivisions: app.gridSnap
+  });
+  if (!result) {
+    toast("That note is outside the supported range.", true);
+    return null;
+  }
+  const oldLow = app.low, oldHigh = app.high;
+  app.low = Math.min(app.low, pitch);
+  app.high = Math.max(app.high, pitch);
+  app.duration = Math.max(app.duration, result.end);
+  const size = contentSize();
+  spacer.style.width = `${size.w}px`;
+  spacer.style.height = `${size.h}px`;
+  setTune(result.state);
+  if (app.low !== oldLow || app.high !== oldHigh) resize();
+  return result;
+}
+
+function addAtPoint(p) {
+  if (p.x <= GUTTER || p.y <= RULER || editableNoteAt(p.x, p.y)) return;
+  const pitch = noteAtY(p.y);
+  if (pitch < app.low || pitch > app.high) return;
+  if (insertNote(pitch, Math.max(0, timeAt(p.x)))) blip(pitch);
+}
+
 function resize() {
   const rect = $("rollWrap").getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -213,7 +236,7 @@ function resize() {
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
   const rows = app.high - app.low + 1;
-  app.rowH = app.mode === "edit" ? 30 : Math.max(MIN_ROW, Math.min(MAX_ROW, Math.floor((rect.height - RULER) / rows)));
+  app.rowH = (app.mode === "edit" || app.mode === "add") ? 30 : Math.max(MIN_ROW, Math.min(MAX_ROW, Math.floor((rect.height - RULER) / rows)));
   const size = contentSize();
   spacer.style.width = `${size.w}px`;
   spacer.style.height = `${size.h}px`;
@@ -365,8 +388,8 @@ function draw() {
     if (y + app.rowH < RULER || y > h) continue;
     const pc = pitchClass(n);
     if (pc !== 0 && app.rowH < 15) continue;
-    if (!PITCH_CLASSES[pc].white) continue;
-    ctx.fillStyle = pc === 0 ? "#f1edf7" : "#7d7490";
+    if (!PITCH_CLASSES[pc].white && app.rowH < 24) continue;
+    ctx.fillStyle = pc === 0 ? "#f1edf7" : (PITCH_CLASSES[pc].white ? "#a49cb4" : "#d2c9df");
     ctx.fillText(`${PITCH_CLASSES[pc].name}${pc === 0 ? Math.floor(n / 12) - 1 : ""}`, 4, y + app.rowH / 2);
   }
 }
@@ -508,7 +531,9 @@ function onRollMove(event) {
 }
 
 function brushAt(p) {
-  const hit = noteAt(p.x, p.y, BRUSH_SLOP);
+  // When an edited/added note sits on top of a grey source note, Drop should
+  // remove the visible tune note, not target the source beneath it.
+  const hit = (app.mode === "drop" && editableNoteAt(p.x, p.y)?.hit) || noteAt(p.x, p.y, BRUSH_SLOP);
   if (!hit) return;
   let next = app.tune;
   if (app.mode === "keep" && hit.i !== undefined && !next.kept.has(hit.i)) {
@@ -537,7 +562,9 @@ function onRollUp(event) {
       app.dirty = true;
       updateChrome();
     } else if (!done.moved && !done.edit) {
-      moveCursor(Math.max(0, timeAt(local(event).x)));
+      const p = local(event);
+      if (p.y <= RULER) moveCursor(Math.max(0, timeAt(p.x)));
+      else addAtPoint(p);
     }
     return;
   }
@@ -568,20 +595,12 @@ function tapAt(p) {
     moveCursor(Math.max(0, timeAt(p.x)));
     return;
   }
-  const hit = noteAt(p.x, p.y, TAP_SLOP);
   if (app.mode === "add") {
-    if (hit && hit.a !== undefined) {
-      setTune(removeAdded(app.tune, hit.a));
-      return;
-    }
-    const pitch = noteAtY(p.y);
-    if (pitch < app.low || pitch > app.high) return;
-    const result = addNote(app.notes, app.tune, pitch, Math.max(0, timeAt(p.x)), addContext());
-    setTune(result.state);
-    blip(pitch);
+    addAtPoint(p);
     return;
   }
   if (app.mode !== "tap") return;
+  const hit = noteAt(p.x, p.y, TAP_SLOP);
   if (!hit) {
     moveCursor(Math.max(0, timeAt(p.x)));
     return;
@@ -694,10 +713,10 @@ function keyDown(note) {
   markKey(note, true);
   if (app.mode !== "add" || !app.song) return;
   const t = app.playing ? Math.max(0, songNow() - REACTION_MS) : app.cursor;
-  const result = addNote(app.notes, app.tune, note, t, addContext());
-  setTune(result.state);
+  const result = insertNote(note, t);
+  if (!result) return;
   if (!app.playing) {
-    app.cursor = nextStep(result.start, app.onsets, app.lyrics);
+    app.cursor = nextGridStep(result.start, gridDivision(), gridTempos(), app.gridSnap);
     const x = xOf(app.cursor);
     if (x > app.view.w * 0.8 || x < GUTTER) scrollToTime(app.cursor);
     showNoteRow(note);

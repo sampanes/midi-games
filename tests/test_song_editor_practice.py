@@ -72,6 +72,35 @@ class PracticeSongEditorTest(unittest.TestCase):
             editor.save_song(song['id'], {'revision': song['revision'], 'kept': [0]})
         self.assertEqual(json.loads(self.path.read_text(encoding='utf-8')), self.song)
 
+    def test_added_notes_survive_save_reopen_and_export_without_removing_existing_notes(self):
+        song = editor.load_song('practice/my-practice')
+        result = editor.save_song(song['id'], {
+            'revision': song['revision'],
+            'kept': song['saved']['kept'],
+            'added': [[1129, 1388, 62], [1500, 1650, 67]],
+        })
+        reopened = editor.load_song(result['id'])
+        self.assertEqual(reopened['notes'], [
+            [1000, 1250, 58, 0], [1129, 1388, 62, 0],
+            [1500, 1800, 65, 0], [1500, 1650, 67, 0],
+        ])
+        # A second edit uses the newly saved indices and keeps both old and
+        # added notes, including two distinct pitches at the same time.
+        result = editor.save_song(result['id'], {
+            'revision': reopened['revision'],
+            'kept': reopened['saved']['kept'],
+            'added': [[1900, 2030, 62]],
+        })
+        pack = editor.packs.make_pack([editor.generated_song(result['id'])])
+        exported = pack['songs'][0]
+        self.assertEqual(exported['id'], 'my-practice')
+        self.assertEqual(exported['song']['notes'], [
+            [58, 1000, 250], [62, 1129, 259], [65, 1500, 300],
+            [67, 1500, 150], [62, 1900, 130],
+        ])
+        self.assertEqual(exported['guide']['notes'], exported['song']['notes'])
+        self.assertEqual(exported['song']['backing'], self.song['backing'])
+
     def test_different_guide_is_not_silently_overwritten(self):
         self.roll['notes'] = [[60, 0, 100]]
         self.guide.write_text(json.dumps(self.roll), encoding='utf-8')
