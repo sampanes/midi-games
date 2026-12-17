@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -42,6 +43,8 @@ class _FallingSongViewState extends State<FallingSongView>
   late final ({int low, int high}) _span;
   final ScrollController _horizontal = ScrollController();
   final Set<int> _active = {};
+  // A note shorter than a display frame still needs a brief audible attack.
+  final Map<int, Timer> _shortReleases = {};
   // Each pointer owns its note, so chords and cancellation are independent.
   final Map<int, int?> _touchNotes = {};
   double _position = 0;
@@ -102,6 +105,7 @@ class _FallingSongViewState extends State<FallingSongView>
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
     _horizontal.dispose();
+    _cancelShortReleases();
     _voice.stop();
     _touchVoice?.stop();
     super.dispose();
@@ -154,25 +158,50 @@ class _FallingSongViewState extends State<FallingSongView>
   }
 
   void _tick(Duration elapsed) {
+    final frameTime = elapsed - _lastTick;
     _lastTick = elapsed;
     final next = math.min(_duration.toDouble(), _anchor + elapsed.inMicroseconds / 1000 * _speed);
     while (_cursor < _events.length && _events[_cursor].time <= next) {
       final event = _events[_cursor++];
       if (event.on) {
         final note = widget.notes[event.index];
-        // A stalled frame can span an entire short note. Do not fire a burst
-        // of notes that should already be silent at the current time.
-        if (note.startMs + note.lengthMs <= next) continue;
+        // A normal frame can cross a note that is only a few milliseconds
+        // long. Give it a short attack; continue to skip notes crossed during
+        // a stalled frame so resuming cannot produce a burst of stale notes.
+        if (note.startMs + note.lengthMs <= next) {
+          if (frameTime <= const Duration(milliseconds: 50) && !_muted) {
+            _voice.noteOn(event.index, note.note);
+            _shortReleases[event.index] = Timer(const Duration(milliseconds: 30), () {
+              _shortReleases.remove(event.index);
+              _voice.noteOff(event.index);
+              if (_playing && _position >= _duration && _shortReleases.isEmpty) _pause();
+            });
+          }
+          continue;
+        }
         _active.add(event.index);
         if (!_muted) _voice.noteOn(event.index, note.note);
       } else {
         _active.remove(event.index);
-        _voice.noteOff(event.index);
+        if (!_shortReleases.containsKey(event.index)) _voice.noteOff(event.index);
       }
     }
     setState(() => _position = next);
     if (next < _duration) _followNotes();
-    if (next >= _duration) _pause();
+    if (next >= _duration) {
+      if (_shortReleases.isEmpty) {
+        _pause();
+      } else {
+        _ticker.stop();
+      }
+    }
+  }
+
+  void _cancelShortReleases() {
+    for (final timer in _shortReleases.values) {
+      timer.cancel();
+    }
+    _shortReleases.clear();
   }
 
   // When a song spans more keys than fit, follow a melody note only when it
@@ -216,6 +245,7 @@ class _FallingSongViewState extends State<FallingSongView>
 
   // Rebuild sounding notes after seeking or resuming in the middle of a hold.
   void _resumeAtPosition({bool sound = true}) {
+    _cancelShortReleases();
     _voice.stop();
     _active.clear();
     for (var i = 0; i < widget.notes.length; i++) {
@@ -243,6 +273,7 @@ class _FallingSongViewState extends State<FallingSongView>
 
   void _pause() {
     _ticker.stop();
+    _cancelShortReleases();
     _voice.stop();
     if (mounted) setState(() => _playing = false);
   }
@@ -281,7 +312,9 @@ class _FallingSongViewState extends State<FallingSongView>
   void _toggleSound() {
     setState(() => _muted = !_muted);
     if (_muted) {
+      _cancelShortReleases();
       _voice.stop();
+      if (_playing && _position >= _duration) _pause();
     } else if (_playing) {
       _resumeAtPosition();
     }

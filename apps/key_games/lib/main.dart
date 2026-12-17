@@ -22,6 +22,10 @@ Future<void> main() async {
       const ['Nunito'],
       await rootBundle.loadString('assets/fonts/OFL-Nunito.txt'),
     );
+    yield LicenseEntryWithLineBreaks(
+      const ['Salamander Grand Piano'],
+      await rootBundle.loadString('assets/piano/ATTRIBUTION.txt'),
+    );
   });
   runApp(KeyGamesApp(services: await AppServices.boot()));
 }

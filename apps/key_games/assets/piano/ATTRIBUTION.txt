@@ -1,0 +1,8 @@
+Piano recordings: Salamander Grand Piano v3, by Alexander Holm.
+Licensed under Creative Commons Attribution 3.0:
+https://creativecommons.org/licenses/by/3.0/
+Source: https://github.com/sfzinstruments/SalamanderGrandPiano
+The C2 through C7 recordings were obtained from the Tone.js audio collection:
+https://github.com/Tonejs/audio/tree/master/salamander
+They were converted from MP3 to mono 22,050 Hz, 16-bit PCM WAV for this app.
+Other pitches are produced by changing the playback speed of a nearby recording.

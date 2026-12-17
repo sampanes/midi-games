@@ -34,6 +34,7 @@ class _SongListenPageState extends State<SongListenPage> {
   // Looked up when the page opens: a page left before it made a sound must
   // not look it up while it closes.
   late final Synth _synth;
+  late final SongPreviewVoice _pianoVoice;
   final List<Timer> _timers = [];
   final Set<int> _sounding = {};
   final Stopwatch _clock = Stopwatch();
@@ -49,6 +50,7 @@ class _SongListenPageState extends State<SongListenPage> {
   void initState() {
     super.initState();
     _synth = AppServices.of(context).synth;
+    _pianoVoice = _synth.createSongPreviewVoice();
     _play();
   }
 
@@ -60,17 +62,17 @@ class _SongListenPageState extends State<SongListenPage> {
 
   void _play() {
     _stop();
-    for (final n in widget.song.notes) {
-      final length = max(80, n.lengthMs - 20);
+    for (final (index, n) in widget.song.notes.indexed) {
+      final length = n.lengthMs;
       _timers.add(
         Timer(Duration(milliseconds: n.startMs), () {
-          _synth.noteOn(n.note, 85);
+          _pianoVoice.noteOn(index, n.note);
           if (mounted) setState(() => _sounding.add(n.note));
         }),
       );
       _timers.add(
         Timer(Duration(milliseconds: n.startMs + length), () {
-          _synth.noteOff(n.note);
+          _pianoVoice.noteOff(index);
           if (mounted) setState(() => _sounding.remove(n.note));
         }),
       );
@@ -101,9 +103,7 @@ class _SongListenPageState extends State<SongListenPage> {
     _timers.clear();
     _tick?.cancel();
     _synth.stopBand();
-    for (final note in _sounding) {
-      _synth.noteOff(note);
-    }
+    _pianoVoice.stop();
     _sounding.clear();
     _clock.stop();
   }

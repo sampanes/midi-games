@@ -16,6 +16,7 @@ import 'dart:math' as math;
 import 'package:flutter_soloud/flutter_soloud.dart';
 
 import 'ocarina_voice.dart';
+import 'piano_samples.dart';
 
 double noteHz(int note) => 440.0 * math.pow(2, (note - 69) / 12).toDouble();
 
@@ -46,6 +47,7 @@ class Synth {
   static const _voices = 64;
 
   final SoLoud _soloud = SoLoud.instance;
+  late final PianoSamples _piano = PianoSamples(_soloud);
   final OcarinaVoice ocarina = OcarinaVoice();
   final Map<int, AudioSource> _sources = {};
   final Map<int, AudioSource> _bandSources = {};
@@ -75,6 +77,7 @@ class Synth {
       _soloud.setWaveformFreq(source, noteHz(note));
       _bandSources[note] = source;
     }
+    await _piano.load();
     await ocarina.load();
   }
 
@@ -202,9 +205,11 @@ class _SynthSongPreviewVoice implements SongPreviewVoice {
   @override
   void noteOn(int id, int note) {
     noteOff(id);
-    final source = synth._sources[note];
+    final sample = synth._piano.forNote(note);
+    final source = sample?.source ?? synth._sources[note];
     if (source == null || !synth.ready) return;
-    final handle = synth._soloud.play(source, volume: 0, looping: true);
+    final handle = synth._soloud.play(source, volume: 0, looping: sample == null);
+    if (sample != null) synth._soloud.setRelativePlaySpeed(handle, sample.speed);
     synth._soloud.fadeVolume(handle, .32, const Duration(milliseconds: 4));
     _notes[id] = handle;
   }
@@ -212,7 +217,7 @@ class _SynthSongPreviewVoice implements SongPreviewVoice {
   @override
   void noteOff(int id) {
     final handle = _notes.remove(id);
-    if (handle == null || !synth.ready) return;
+    if (handle == null || !synth.ready || !synth._soloud.getIsValidVoiceHandle(handle)) return;
     synth._soloud.fadeVolume(handle, 0, const Duration(milliseconds: 40));
     synth._soloud.scheduleStop(handle, const Duration(milliseconds: 40));
   }
