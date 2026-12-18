@@ -39,7 +39,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::No ANDROID_KEYSTORE_BASE64 secret, so the APK cannot be signed. Run scripts/make-android-key.ps1 and add the four secrets it lists (README: Releases), then re-run this job."
+            echo "::error::No ANDROID_KEYSTORE_BASE64 secret, so the APK cannot be signed. Run scripts/make-android-key.ps1 and add the four secrets it lists (docs/releases.md), then re-run this job."
             exit 1
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks

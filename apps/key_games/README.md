@@ -1,7 +1,7 @@
 # key_games
 
 Kids' games for a MIDI keyboard, for Android and Windows. First game:
-Color Keys. See "App: Key Games" in the repository README for setup.
+Color Keys. See [docs/key-games.md](../../docs/key-games.md) for setup.
 
 ## 12-hole alto C ocarina
 

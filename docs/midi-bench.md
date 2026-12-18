@@ -1,0 +1,145 @@
+# MIDI bench
+
+The tools for learning what a MIDI keyboard sends and accepts. Run the
+commands from the repository root.
+
+## First experiment: identify the keyboard
+
+One physical USB controller can appear in Windows as several related devices,
+including MIDI, HID, audio, and composite-device interfaces. The initial workflow
+therefore compares the complete Windows Plug-and-Play state instead of guessing
+from a single friendly name.
+
+1. Leave the MIDI keyboard disconnected.
+2. Capture the current machine state and label every present node `NOT keyboard`:
+
+   ```powershell
+   .\scripts\Capture-PnpSnapshot.ps1
+   ```
+
+3. Connect the keyboard and wait a few seconds for Windows to finish enumerating it.
+4. Compare the new state with the baseline:
+
+   ```powershell
+   .\scripts\Compare-PnpSnapshots.ps1
+   ```
+
+The scripts group newly appearing nodes using Windows device-container and parent
+relationships, which makes composite controllers easier to recognize.
+
+## Run a complete MIDI capability census
+
+The local listener opens every browser-visible MIDI input, inventories visible
+outputs without opening them, and groups complete raw event streams into named
+physical trials. The bundled plan covers keys, velocity, chords, pads and pad
+banks, knobs and faders in both banks, wheels, pedals, panel buttons, presets,
+musical transforms, USB/Bluetooth transport, output routing, audio, and recovery.
+
+Each saved schema-version-2 census includes up to 100,000 ordered raw events,
+relative event and callback timestamps, decoded MIDI fields, input/output port
+topology, reconnect transitions, controller-state metadata, trial boundaries,
+explicit no-MIDI results, and opt-in output observations. Raw mirror events are
+preserved rather than silently deduplicated.
+
+Run it from PowerShell:
+
+```powershell
+.\scripts\Start-MidiListener.ps1
+```
+
+By default, the launcher opens an isolated, Git-ignored Chrome/Edge profile with
+Chromium's Windows Runtime MIDI backend enabled. This allows browser access to
+Windows Bluetooth LE MIDI endpoints without changing the user's normal
+`chrome://flags` settings. To test Chromium's default Windows MIDI backend
+instead, pass `-MidiBackend Default`.
+
+In the opened page:
+
+1. Click **Enable MIDI**.
+2. Record the controller screen/settings before changing modes.
+3. Choose a guided trial, click **Begin selected trial**, operate only that
+   control or mode at your own pace, choose the outcome, write any audible,
+   visible, local-only, or uncertain observation, then click **Finish active
+   trial**.
+4. Use **Finish active: no MIDI** for local-only buttons. System clock and
+   active-sensing noise do not prevent an honest no-MIDI result.
+5. Click **Save private census**. The server saves the raw JSON and a derived
+   Markdown analysis under ignored `private/midi/`.
+
+Save after each small section. Each save is a checkpoint and does not clear the
+active capture; the page also warns before leaving with unsaved evidence.
+
+The output probe is deliberately separate and opt-in. It sends one short note at
+a capped velocity to one selected output, then independently attempts Note Off,
+All Notes Off, and All Sound Off and records every cleanup result. It does not
+send Program Change, bank select, clock, reset, NRPN, or SysEx. The **Stop all
+test notes** button sends cleanup-only messages on every channel to outputs that
+remain open after uncertain cleanup, plus the currently selected output. Ports
+with confirmed cleanup are closed after the probe so another MIDI program can
+use them. Use connected headphones or powered-speaker volume at minimum and
+complete the neutral-state checklist before probing.
+
+For useful transport evidence, save separate sessions for neutral USB plus
+Bluetooth, USB-only, and battery-powered Bluetooth-only operation. Do not mix
+mode changes into a neutral control-mapping trial.
+
+Starting again stops any previous listener server first. From cmd:
+
+```bat
+scripts\start-midi-listener.bat
+scripts\midi-listener-status.bat
+scripts\stop-midi-listener.bat
+```
+
+The server is a hidden `node` process identified by `serve-midi-listener.mjs`
+in its command line. If the launching terminal is closed instead of stopped
+with Ctrl+C, the server keeps running until `stop-midi-listener.bat` is run.
+
+To regenerate or tune the offline analysis later:
+
+```powershell
+npm run midi:analyze -- private/midi/capability-census-EXAMPLE.json -o private/midi/capability-census-EXAMPLE-analysis.md
+```
+
+The analyzer reports per-port messages, signal ranges and step behavior,
+trial-scoped note pairing/polyphony, unmatched events, and one-to-one exact-byte
+mirror evidence with directional coverage and timing skew. It keeps attack and
+release velocity separate and states limitations instead of inventing missing
+capabilities.
+
+## Output lab: what can the computer make the keyboard do?
+
+A separate page that sends only standard, quiet MIDI to one chosen output:
+a pad-light sweep (one note per pad, velocity capped at 32, each released and
+followed by All Notes Off / All Sound Off), a single test note, and Program
+Change. It never sends SysEx, reset, or clock. Incoming MIDI is logged during
+tests, and the log saves under ignored `private/midi/output-lab-*.json`.
+
+From cmd:
+
+```bat
+scripts\start-output-lab.bat
+```
+
+It uses the same server and stop/status scripts as the listener.
+
+## Unattended output probe
+
+Learns what the computer can make the keyboard's built-in synth do without
+anyone watching: it sends quiet notes to every output port and channel while
+recording the keyboard's own USB audio input, then measures which ports
+sound, tuning, velocity and CC7 response, and whether Program Change changes
+the sound. Needs PATCH on, nobody touching the keyboard, `ffmpeg` on PATH, and
+Python with numpy. Takes about 3 minutes.
+
+It needs the keyboard's audio input name and MIDI port name pattern. Pass
+`-AudioDevice "..." -PortPattern "..."` or put them in ignored
+`private/local-device.json` as `audioDevice` and `portPattern`.
+
+```bat
+scripts\run-auto-probe.bat
+```
+
+Results go to ignored `private/midi/auto-probe-*.json`; recordings to
+`private/tmp/auto-probe/`. Pass `-SkipProgramChange` to avoid leaving the
+synth on program 0.
