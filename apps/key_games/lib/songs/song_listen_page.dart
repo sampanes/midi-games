@@ -42,7 +42,8 @@ class _SongListenPageState extends State<SongListenPage> {
 
   late final int _lowest = widget.song.notes.map((n) => n.note).reduce(min);
   late final int _highest = widget.song.notes.map((n) => n.note).reduce(max);
-  late final int _endMs = widget.song.notes.map((n) => n.startMs + n.lengthMs).reduce(max);
+  late final int _endMs = [...widget.song.notes, ...widget.song.backing]
+      .map((n) => n.startMs + n.lengthMs).reduce(max);
 
   bool get _playing => _clock.isRunning;
 

@@ -51,6 +51,13 @@ List<dynamic> _notes(Object? input, String field, {bool required = false}) {
   return input;
 }
 
+List<String> _searchTerms(Object? input) {
+  if (input is! List || input.length > 50) {
+    throw const FormatException('Invalid search terms.');
+  }
+  return [for (final term in input) _label(term, 'search term', 180)];
+}
+
 class PackedSong {
   PackedSong._(this.id, this.music, this.guide, this.previousTitles);
 
@@ -69,6 +76,8 @@ class PackedSong {
       'backing': _notes(music['backing'], 'the backing for $title'),
       if (music['practiceNotice'] != null)
         'practiceNotice': _label(music['practiceNotice'], 'practice notice', 800),
+      if (music['searchTerms'] != null)
+        'searchTerms': _searchTerms(music['searchTerms']),
     };
     Map<String, dynamic>? guide;
     if (entry['guide'] != null) {

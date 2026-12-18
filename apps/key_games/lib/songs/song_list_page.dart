@@ -22,6 +22,8 @@ import '../games/difficulty.dart';
 import '../widgets/game_page.dart';
 import '../widgets/key_badge.dart';
 import 'song.dart';
+import 'cleanup_page.dart';
+import 'song_search.dart';
 import 'song_play_page.dart';
 import 'song_queue.dart';
 
@@ -96,6 +98,14 @@ class _SongListPageState extends State<SongListPage> {
   List<Song>? _songs;
   Object? _error;
   int _page = 0;
+  String _query = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -144,11 +154,13 @@ class _SongListPageState extends State<SongListPage> {
   List<String> get _groups => widget.group == null ? songGroups(_loaded) : const [];
 
   // Group cards first when there is more than one group.
-  bool get _picksGroup => _groups.length > 1;
+  bool get _picksGroup => _query.trim().isEmpty && _groups.length > 1;
 
-  List<Song> get _all => widget.group == null
-      ? _loaded
-      : [for (final song in _loaded) if (song.group == widget.group) song];
+  List<Song> get _all => _query.trim().isNotEmpty
+      ? searchSongs(_loaded, _query)
+      : widget.group == null
+          ? _loaded
+          : [for (final song in _loaded) if (song.group == widget.group) song];
 
   // The cards on offer: groups or songs.
   int get _count => _picksGroup ? _groups.length : _all.length;
@@ -231,7 +243,7 @@ class _SongListPageState extends State<SongListPage> {
     return GamePage(
       hideDisconnectedKeyboard: widget.hideDisconnectedKeyboard,
       title: '${widget.title}: '
-          '${widget.group ?? (widget.levels ? widget.difficulty.label : 'All songs')}',
+          '${_query.trim().isNotEmpty ? 'Search' : widget.group ?? (widget.levels ? widget.difficulty.label : 'All songs')}',
       headerPadding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
       picks: _picks,
       favoritePicks: _favoritePicks,
@@ -240,7 +252,33 @@ class _SongListPageState extends State<SongListPage> {
           _letters[i]: _picksGroup ? _groups[_pageItems.elementAt(i)] : _all[_pageItems.elementAt(i)].title,
         if (_pages > 1) _nextPagePc: 'Next page',
       },
-      body: _buildSongs(),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+            child: Row(children: [Expanded(child: TextField(
+              key: const ValueKey('song-search'),
+              controller: _search,
+              autocorrect: false,
+              textInputAction: TextInputAction.search,
+              onChanged: (value) => setState(() { _query = value; _page = 0; }),
+              onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+              decoration: InputDecoration(
+                hintText: 'Search all songs',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty ? null : IconButton(
+                  tooltip: 'Clear search',
+                  onPressed: () { _search.clear(); setState(() { _query = ''; _page = 0; }); },
+                  icon: const Icon(Icons.clear),
+                ),
+                isDense: true,
+                border: const OutlineInputBorder(),
+              ),
+            )), const CleanupListButton()]),
+          ),
+          Expanded(child: _buildSongs()),
+        ],
+      ),
     );
   }
 
@@ -257,6 +295,9 @@ class _SongListPageState extends State<SongListPage> {
               textAlign: TextAlign.center, style: TextStyle(fontSize: 22 * scale)),
         ),
       );
+    }
+    if (_query.trim().isNotEmpty && _all.isEmpty) {
+      return const Center(child: Text('No matching songs.'));
     }
     final items = _pageItems.toList();
     return GridView(
@@ -339,7 +380,7 @@ class _SongCard extends StatelessWidget {
                 ],
               ),
               LayoutBuilder(builder: (context, constraints) {
-                final showCount = constraints.maxWidth >= (stars == null ? 215 : 268) * s;
+                final showCount = constraints.maxWidth >= (stars == null ? 255 : 308) * s;
                 return Row(
                   children: [
                     // Keep achievement stars separate from the favorite star,
@@ -376,6 +417,7 @@ class _SongCard extends StatelessWidget {
                           style: TextStyle(fontSize: 14 * s, color: Colors.white54)),
                     ],
                     SizedBox(width: 4 * s),
+                    CleanupButton(song: song),
                     _FavoriteButton(song: song),
                   ],
                 );

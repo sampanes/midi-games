@@ -4,12 +4,14 @@
 // that.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../input/back_control.dart';
 import '../ocarina/ocarina.dart';
+import '../songs/cleanup_mark.dart';
 import '../songs/song.dart';
 
 // How a key sounds: struck and fading like a toy piano, or the plain steady
@@ -69,6 +71,8 @@ class Settings {
         lastGame = ValueNotifier(_readLast(_prefs)),
         knownSongs = ValueNotifier(_prefs.getStringList(_knownSongsKey) ?? const []),
         favoriteSongs = ValueNotifier(_readFavorites(_prefs)),
+        cleanupMarks = ValueNotifier(_readCleanup(_prefs)),
+        _savedCleanup = _readCleanup(_prefs),
         _favoritesChosen = _prefs.containsKey(_favoritesKey),
         _savedFavorites = _readFavorites(_prefs),
         _savedFavoritesChosen = _prefs.containsKey(_favoritesKey);
@@ -81,6 +85,7 @@ class Settings {
   static const _lastKey = 'last';
   static const _knownSongsKey = 'knownSongs';
   static const _favoritesKey = 'favoriteSongs';
+  static const _cleanupKey = 'cleanupMarks';
   static const _ocarinaKeyboardKey = 'ocarinaKeyboard';
   static const _ocarinaHolesKey = 'ocarinaHoles';
 
@@ -101,6 +106,51 @@ class Settings {
     prefs.getStringList(_favoritesKey) ??
         (prefs.getStringList(_knownSongsKey) ?? const []).map(_titleRef),
   );
+
+  static List<CleanupMark> _readCleanup(SharedPreferences prefs) => List.unmodifiable([
+    for (final encoded in prefs.getStringList(_cleanupKey) ?? const <String>[])
+      ?CleanupMark.decode(encoded),
+  ]);
+
+  final ValueNotifier<List<CleanupMark>> cleanupMarks;
+  List<CleanupMark> _savedCleanup;
+  int _cleanupRevision = 0;
+  Future<void> _cleanupWrites = Future.value();
+
+  bool needsCleanup(Song song) => cleanupMarks.value.any((mark) => mark.matches(song));
+
+  Future<void> toggleCleanup(Song song) {
+    final marked = needsCleanup(song);
+    return _setCleanup([
+      for (final mark in cleanupMarks.value) if (!mark.matches(song)) mark,
+      if (!marked) CleanupMark.forSong(song),
+    ]);
+  }
+
+  Future<void> removeCleanup(CleanupMark target) =>
+      _setCleanup([for (final mark in cleanupMarks.value) if (!identical(mark, target)) mark]);
+
+  Future<void> _setCleanup(List<CleanupMark> values) {
+    final next = List<CleanupMark>.unmodifiable(values);
+    cleanupMarks.value = next;
+    final revision = ++_cleanupRevision;
+    final write = _cleanupWrites.then((_) async {
+      try {
+        if (!await _prefs.setStringList(_cleanupKey, [for (final mark in next) jsonEncode(mark.toJson())])) {
+          throw StateError('Could not save cleanup list.');
+        }
+        _savedCleanup = next;
+      } catch (_) {
+        try {
+          await _prefs.setStringList(_cleanupKey, [for (final mark in _savedCleanup) jsonEncode(mark.toJson())]);
+        } catch (_) {}
+        if (revision == _cleanupRevision) cleanupMarks.value = _savedCleanup;
+        rethrow;
+      }
+    });
+    _cleanupWrites = write.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return write;
+  }
 
   // The pad or button that goes back; null until one is picked in Settings.
   final ValueNotifier<BackControl?> backControl;
@@ -180,7 +230,8 @@ class Settings {
   bool _favoriteMatches(Song song, String reference) {
     if (reference.startsWith('id:')) {
       final id = song.id;
-      return id != null && _idRef(id) == reference;
+      return (id != null && _idRef(id) == reference) ||
+          song.supersedesIds.any((oldId) => _idRef(oldId) == reference);
     }
     if (reference.startsWith('title:')) {
       return song.matchesTitle(reference.substring('title:'.length));

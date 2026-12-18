@@ -12,6 +12,8 @@ import '../audio/synth.dart';
 import '../input/key_router.dart';
 import '../midi/midi_input.dart';
 import '../songs/song_library.dart';
+import '../songs/cleanup_mirror.dart';
+import '../songs/song_files.dart';
 import 'settings.dart';
 
 class AppServices {
@@ -46,6 +48,7 @@ class AppServices {
     }
     final services = AppServices(synth: Synth(), midi: MidiInput(), settings: settings,
         songLibrary: SongLibrary.onDevice());
+    services.cleanupMirror = CleanupMirror(settings: settings, directory: SongFiles.cleanupDirectory)..start();
     unawaited(services.synth.start());
     unawaited(services.midi.start());
     services.router.start();
@@ -57,6 +60,7 @@ class AppServices {
   final Settings settings;
   final KeyRouter router;
   final SongLibrary songLibrary;
+  CleanupMirror? cleanupMirror;
 
   // True while a MIDI keyboard is connected. A widget that asks is rebuilt
   // when one connects or goes away.
@@ -80,6 +84,7 @@ class AppServices {
       );
 
   void dispose() {
+    cleanupMirror?.dispose();
     settings.keySound.removeListener(_applySound);
     settings.bandLevel.removeListener(_applySound);
     router.dispose();

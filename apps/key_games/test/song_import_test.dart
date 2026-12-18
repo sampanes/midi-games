@@ -54,6 +54,50 @@ class _BundledSong extends CachingAssetBundle {
   }
 }
 
+class _RevisedSongs extends CachingAssetBundle {
+  static const oldPath = 'assets/songs/old.json';
+  static const newPath = 'assets/songs/revised.json';
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'AssetManifest.bin') {
+      return const StandardMessageCodec().encodeMessage({
+        oldPath: [{'asset': oldPath}],
+        newPath: [{'asset': newPath}],
+      })!;
+    }
+    if (key != oldPath && key != newPath) throw FlutterError('Unknown asset');
+    final revised = key == newPath;
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(jsonEncode({
+      'title': revised ? 'Updated tune' : 'Old tune',
+      if (revised) ...{
+        'supersedesIds': ['old'],
+        'previousTitles': ['Old tune'],
+      },
+      'notes': [[revised ? 72 : 60, 0, 300]],
+    }))));
+  }
+}
+
+class _RetiredSongs extends CachingAssetBundle {
+  static const song = 'assets/songs/old.json';
+  static const policy = 'assets/songs/retired-song-refs.txt';
+  @override
+  Future<ByteData> load(String key) async {
+    if (key == 'AssetManifest.bin') {
+      return const StandardMessageCodec().encodeMessage({
+        song: [{'asset': song}], policy: [{'asset': policy}],
+      })!;
+    }
+    final data = switch (key) {
+      song => jsonEncode({'title':'Retired tune', 'notes': [[60,0,200]]}),
+      policy => 'id:old\ntitle:retired tune\n',
+      _ => throw FlutterError('Unknown asset'),
+    };
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(data)));
+  }
+}
+
 Map<String, Object> _entry(String id, String title, {int pitch = 64}) => {
   'id': id,
   'song': {
@@ -85,6 +129,70 @@ String _packJson(List<Map<String, Object>> entries, {int version = 1}) =>
     });
 
 void main() {
+  test('retired titles stay out of the song list even with an imported copy', () async {
+    final folder = await Directory.systemTemp.createTemp('key-games-retired-');
+    addTearDown(() => folder.delete(recursive: true));
+    final library = SongLibrary(directory: () async => folder);
+    await library.importPack(
+      SongPack.decode(_packJson([_entry('another-id', 'Retired tune', pitch: 67)])),
+      _BundledSong(),
+    );
+    expect(await library.songs(_RetiredSongs()), isEmpty);
+    expect((await library.importedSongs()).single.notes.single.note, 67);
+  });
+
+  test('bundled revision hides an old imported chart without deleting it', () async {
+    final folder = await Directory.systemTemp.createTemp('key-games-revision-');
+    addTearDown(() => folder.delete(recursive: true));
+    final library = SongLibrary(directory: () async => folder);
+    await library.importPack(
+      SongPack.decode(_packJson([_entry('old', 'Old tune', pitch: 67)])),
+      _BundledSong(),
+    );
+    final file = File('${folder.path}/songs-v1.json');
+    final before = await file.readAsString();
+    final songs = await SongLibrary(directory: () async => folder).songs(_RevisedSongs());
+    expect(songs.map((song) => song.title), ['Updated tune']);
+    expect(songs.single.notes.single.note, 72);
+    expect(songs.single.matchesTitle('Old tune'), isTrue);
+    SharedPreferences.setMockInitialValues({'favoriteSongs': ['id:old']});
+    final settings = await Settings.load();
+    expect(settings.isFavorite(songs.single), isTrue);
+    await settings.toggleFavorite(songs.single);
+    expect(settings.favoriteSongs.value, isEmpty);
+    expect((await library.importedSongs()).single.notes.single.note, 67);
+    expect(await file.readAsString(), before);
+  });
+
+  test('a revision also hides an old title under a different imported ID', () async {
+    final folder = await Directory.systemTemp.createTemp('key-games-old-title-');
+    addTearDown(() => folder.delete(recursive: true));
+    final library = SongLibrary(directory: () async => folder);
+    await library.importPack(
+      SongPack.decode(_packJson([_entry('different-id', 'Old tune', pitch: 67)])),
+      _BundledSong(),
+    );
+    final songs = await SongLibrary(directory: () async => folder).songs(_RevisedSongs());
+    expect(songs.map((song) => song.title), ['Updated tune']);
+    expect(songs.single.notes.single.note, 72);
+    expect((await library.importedSongs()).single.notes.single.note, 67);
+  });
+
+  test('an imported edit of the current revision still wins', () async {
+    final folder = await Directory.systemTemp.createTemp('key-games-current-edit-');
+    addTearDown(() => folder.delete(recursive: true));
+    final library = SongLibrary(directory: () async => folder);
+    await library.importPack(
+      SongPack.decode(_packJson([_entry('revised', 'Updated tune', pitch: 79)])),
+      _BundledSong(),
+    );
+    final songs = await SongLibrary(directory: () async => folder).songs(_RevisedSongs());
+    expect(songs.map((song) => song.title), ['Updated tune']);
+    expect(songs.single.notes.single.note, 79);
+    SharedPreferences.setMockInitialValues({'favoriteSongs': ['id:old']});
+    expect((await Settings.load()).isFavorite(songs.single), isTrue);
+  });
+
   test('a bundled rename preserves old favorites and game score keys', () async {
     SharedPreferences.setMockInitialValues({
       'favoriteSongs': ['title:familiar tune'],

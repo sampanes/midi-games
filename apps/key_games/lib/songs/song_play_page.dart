@@ -269,6 +269,7 @@ class _SongPlayPageState extends State<SongPlayPage> with SingleTickerProviderSt
     for (final n in widget.song.backing) {
       if (widget.recordStars && n.startMs > _playbackCapMs) break;
       _later(Duration(milliseconds: n.startMs), () => _synth.band(n.note, lengthMs: n.lengthMs));
+      endMs = max(endMs, n.startMs + n.lengthMs);
     }
     _later(Duration(milliseconds: endMs + 600), () => setState(() => _listening = false));
   }

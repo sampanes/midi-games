@@ -156,6 +156,11 @@ class KeyRouter extends NavigatorObserver {
   }
 
   bool _onKey(KeyEvent event) {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context != null &&
+        (context.widget is EditableText || context.findAncestorWidgetOfExactType<EditableText>() != null)) {
+      return false;
+    }
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.backspace) {
       if (event is KeyDownEvent) back();

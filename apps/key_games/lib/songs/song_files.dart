@@ -16,6 +16,17 @@ class SongFiles {
     return Directory(path);
   }
 
+  // On Android this is readable through wireless ADB; on Windows it stays
+  // beside the local song library. The main settings remain in preferences.
+  static Future<Directory> cleanupDirectory() async {
+    if (!Platform.isAndroid) return libraryDirectory();
+    final path = await _channel.invokeMethod<String>('cleanupDirectory');
+    if (path == null || path.isEmpty) {
+      throw const FileSystemException('Cleanup export storage is unavailable.');
+    }
+    return Directory(path);
+  }
+
   static Future<SongPack?> pickPack() async {
     final selection = await _channel.invokeMethod<Object>(
       'pickSongPack',

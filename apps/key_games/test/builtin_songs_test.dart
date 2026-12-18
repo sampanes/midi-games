@@ -35,10 +35,15 @@ void main() {
             samples.contains(song.title) ? 84 : 103), reason: song.title);
         last = n.startMs;
       }
-      // The band plays while the tune does, never after it.
+      // Generated samples keep their band within the tune. A user's piano
+      // arrangement can legitimately have a left-hand note that ends later.
       final end = song.notes.map((n) => n.startMs + n.lengthMs).reduce((a, b) => a > b ? a : b);
       for (final n in song.backing) {
-        expect(n.startMs + n.lengthMs, lessThanOrEqualTo(end + 60), reason: song.title);
+        expect(n.startMs, greaterThanOrEqualTo(0), reason: song.title);
+        expect(n.lengthMs, greaterThan(0), reason: song.title);
+        if (samples.contains(song.title)) {
+          expect(n.startMs + n.lengthMs, lessThanOrEqualTo(end + 60), reason: song.title);
+        }
       }
     }
     final groups = songGroups(songs);

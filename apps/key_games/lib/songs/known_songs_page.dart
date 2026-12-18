@@ -11,6 +11,7 @@ import '../games/color_keys_rules.dart';
 import '../midi/midi_input.dart';
 import '../widgets/game_page.dart';
 import 'song.dart';
+import 'cleanup_page.dart';
 import 'falling_song_view.dart';
 import 'song_import_page.dart';
 import 'song_list_page.dart';
@@ -150,6 +151,7 @@ class _KnownSongsPageState extends State<KnownSongsPage> {
                 icon: const Icon(Icons.file_open_outlined),
                 label: const Text('Song imports'),
               ),
+              const CleanupListButton(),
               if (pages > 1)
                 TextButton(onPressed: next, child: Text('Next page (${page + 1} of $pages)')),
             ],
@@ -255,6 +257,7 @@ class _SongGuidePageState extends State<SongGuidePage> with WidgetsBindingObserv
     return GamePage(
       hideDisconnectedKeyboard: true,
       title: song.title,
+      header: [CleanupButton(song: song)],
       onNote: _onMidi,
       compactHeader: true,
       headerPadding: EdgeInsets.zero,

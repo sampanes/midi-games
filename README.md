@@ -185,6 +185,17 @@ the star beside the song toggles the favorite. With a MIDI keyboard, use
 C#/Db to highlight a song and F# to toggle its star. Existing saved titles are
 preserved; matching library songs carry over as favorites.
 
+Song pickers have **Search all songs**, which searches titles, categories and
+available alternate names with forgiving spelling. Search from a category to
+look across the whole picker. The flag on a song marks it for cleanup without
+removing it. Open **Cleanup** to review or unmark songs and copy the list.
+Marks are saved separately on each device. A readable JSON copy is refreshed
+at app startup and whenever marks change: on Android it is
+`/sdcard/Android/data/dev.midigames.key_games/files/cleanup-list.json`, and on
+Windows it is under `%LOCALAPPDATA%/Key Games/songs/cleanup-list.json`.
+An assistant can read the Windows copy with `python scripts/read-cleanup-list.py`
+or a connected phone with `python scripts/read-cleanup-list.py --device <adb-serial>`.
+
 Choose a favorite to practice. **Watch** shows the game's melody falling onto a
 visual piano. Press play to hear the notes and watch them land; pause, seek,
 restart, mute, or slow playback to follow along on a real piano. The visual
@@ -524,6 +535,9 @@ usual file sharing method. The app loads the imported notes into the games
 and practice guides alongside its bundled library. **Undo last import**
 restores the previous versions. The pack contains notes, timing, backing and
 the practice guide.
+When a bundled revision explicitly replaces older song IDs, the normal song
+lists show the revision and keep old favorites linked to it. Older imported
+files remain stored and visible under Song imports.
 
 ### Free Play
 

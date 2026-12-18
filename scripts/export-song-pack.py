@@ -33,6 +33,8 @@ def pack_entry(name, song, guide):
     }
     if 'practiceNotice' in song:
         entry['song']['practiceNotice'] = song['practiceNotice']
+    if 'searchTerms' in song:
+        entry['song']['searchTerms'] = song['searchTerms']
     if guide is not None:
         entry['guide'] = {key: guide[key] for key in ('description', 'notes', 'left', 'beginner', 'practice')
                           if key in guide}
@@ -70,6 +72,11 @@ def build_pack(songs):
         song = entry['song']
         check_label(song['title'], 'song title', 180)
         check_label(song['group'], 'song group', 80)
+        terms = song.get('searchTerms', [])
+        if not isinstance(terms, list) or len(terms) > 50:
+            raise ValueError('Invalid search terms.')
+        for term in terms:
+            check_label(term, 'search term', 180)
         check_notes(song['notes'], 'the song tune', required=True)
         check_notes(song['backing'], 'the song backing')
         if (guide := entry.get('guide')) is not None:

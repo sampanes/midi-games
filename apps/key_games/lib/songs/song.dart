@@ -25,6 +25,8 @@ class Song {
     this.notes, {
     this.id,
     this.previousTitles = const [],
+    this.supersedesIds = const [],
+    this.searchTerms = const [],
     this.group = 'Songs',
     this.backing = const [],
     this.guideNotes,
@@ -57,6 +59,14 @@ class Song {
         for (final title in json['previousTitles'] as List? ?? const [])
           title as String,
       }.toList(),
+      supersedesIds: [
+        for (final id in json['supersedesIds'] as List? ?? const [])
+          if (id is String) id,
+      ],
+      searchTerms: [
+        for (final term in json['searchTerms'] as List? ?? const [])
+          if (term is String) term,
+      ],
       group: json['group'] as String? ?? 'Songs',
       backing: read(json['backing']),
       guideNotes: guideNotes.isEmpty ? null : guideNotes,
@@ -72,6 +82,11 @@ class Song {
   final String title;
   final String? id;
   final List<String> previousTitles;
+
+  // Bundled song revisions may hide superseded library entries without
+  // deleting imported files or altering the user's stored edits.
+  final List<String> supersedesIds;
+  final List<String> searchTerms;
 
   // Existing scores and saved titles keep working after an imported rename.
   String get progressTitle => previousTitles.firstOrNull ?? title;

@@ -16,6 +16,7 @@ class SongLibrary {
   Future<_LibraryState>? _loaded;
   Future<void> _pending = Future.value();
   final _bundles = <AssetBundle, Future<List<Song>>>{};
+  final _retiredLists = <AssetBundle, Future<Set<String>>>{};
 
   Future<File?> _file() async {
     final storage = await directory?.call();
@@ -76,22 +77,55 @@ class SongLibrary {
   Future<List<Song>> _bundled(AssetBundle bundle) =>
       _bundles.putIfAbsent(bundle, () => loadSongs(bundle));
 
+  Future<Set<String>> _retired(AssetBundle bundle) => _retiredLists.putIfAbsent(bundle, () async {
+    const path = 'assets/songs/retired-song-refs.txt';
+    final manifest = await AssetManifest.loadFromAssetBundle(bundle);
+    if (!manifest.listAssets().contains(path)) return <String>{};
+    return (await bundle.loadString(path)).split('\n')
+        .map((line) => line.trim().toLowerCase())
+        .where((line) => line.startsWith('id:') || line.startsWith('title:'))
+        .toSet();
+  });
+
   List<Song> _merge(List<Song> bundled, Map<String, PackedSong> imported) {
-    final songs = imported.values.map((entry) {
+    final superseded = {
+      for (final song in bundled)
+        for (final id in song.supersedesIds)
+          if (id != song.id) id,
+    };
+    final visibleBundled = bundled.where((song) => !superseded.contains(song.id)).toList();
+    // A previously imported edition may have been assigned a different ID.
+    // Retire it by title as well, but let an edit of the new ID still win.
+    bool replacedByRevision(PackedSong entry) => visibleBundled.any((revision) =>
+        revision.supersedesIds.isNotEmpty &&
+        revision.id != entry.id &&
+        revision.matchesTitle(entry.title));
+    final songs = imported.values
+        .where((entry) => !superseded.contains(entry.id) && !replacedByRevision(entry))
+        .map((entry) {
       final song = entry.song;
       // A bundled rename can update the display of an older imported copy
       // without replacing its independently edited music or stored history.
-      final renamed = bundled.where((candidate) =>
+      final renamed = visibleBundled.where((candidate) =>
           candidate.id == song.id &&
           candidate.title != song.title &&
           candidate.previousTitles.any((title) =>
               title.trim().toLowerCase() == song.title.trim().toLowerCase())).firstOrNull;
-      if (renamed == null) return song;
+      final sameRevision = visibleBundled.where((candidate) =>
+          candidate.id == song.id && candidate.title == song.title &&
+          candidate.supersedesIds.isNotEmpty).firstOrNull;
+      final searchable = visibleBundled.where((candidate) =>
+          candidate.searchTerms.isNotEmpty &&
+          (candidate.id == song.id || candidate.matchesTitle(song.title))).firstOrNull;
+      final metadata = renamed ?? sameRevision ?? searchable;
+      if (metadata == null) return song;
       return Song(
-        renamed.title,
+        renamed?.title ?? song.title,
         song.notes,
         id: song.id,
-        previousTitles: {...song.previousTitles, song.title, ...renamed.previousTitles}.toList(),
+        previousTitles: {...song.previousTitles, song.title, ...metadata.previousTitles}.toList(),
+        supersedesIds: metadata.supersedesIds,
+        searchTerms: {...song.searchTerms, ...metadata.searchTerms}.toList(),
         group: song.group,
         backing: song.backing,
         guideNotes: song.guideNotes,
@@ -109,7 +143,7 @@ class SongLibrary {
           title.toLowerCase(),
     };
     songs.addAll(
-      bundled.where(
+      visibleBundled.where(
         (song) =>
             !imported.containsKey(song.id) &&
             !titles.contains(song.title.toLowerCase()),
@@ -121,12 +155,17 @@ class SongLibrary {
 
   Future<List<Song>> songs(AssetBundle bundle) async {
     final bundled = await _bundled(bundle);
+    final retired = await _retired(bundle);
+    List<Song> visible(List<Song> songs) => songs.where((song) {
+      if (song.id != null && retired.contains('id:${song.id!.toLowerCase()}')) return false;
+      return !retired.any((ref) => ref.startsWith('title:') && song.matchesTitle(ref.substring(6)));
+    }).toList();
     try {
-      return _merge(bundled, (await _state).current);
+      return visible(_merge(bundled, (await _state).current));
     } on FormatException {
-      return bundled;
+      return visible(_merge(bundled, const {}));
     } on FileSystemException {
-      return bundled;
+      return visible(_merge(bundled, const {}));
     }
   }
 

@@ -27,6 +27,11 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "libraryDirectory" -> result.success(noBackupFilesDir.resolve("songs").path)
+                    "cleanupDirectory" -> {
+                        val directory = getExternalFilesDir(null)
+                        if (directory == null) result.error("storage", "Cleanup export storage is unavailable.", null)
+                        else result.success(directory.path)
+                    }
                     "pickSongPack" -> {
                         if (pendingPack != null) {
                             result.error("busy", "A file picker is already open.", null)
