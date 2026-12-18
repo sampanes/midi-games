@@ -11,7 +11,7 @@ files into the melodies the games play.
 
 | Part | Needs | Run |
 |---|---|---|
-| Key Games app | Flutter pinned in `apps/key_games/.fvmrc` (install with [FVM](https://fvm.app): `fvm install` in that folder, then `fvm flutter ...`) | `npm run test:app`, or `fvm flutter analyze` and `fvm flutter test` in `apps/key_games` |
+| Key Games app | Flutter pinned in `apps/key_games/.fvmrc` (install with [FVM](https://fvm.app): `fvm install` in that folder; without FVM, the `flutter` on PATH is used and a version mismatch is warned about) | `npm run analyze:app` and `npm run test:app`, or any command as `python scripts/flutter.py <args>` |
 | MIDI bench (browser pages and analysis) | Node 20+ | `npm test` |
 | Song editor server, song scripts | Python 3.12+ (no packages) | `npm run test:py` |
 
