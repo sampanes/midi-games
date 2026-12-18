@@ -164,7 +164,7 @@ def to_rows(notes, start, end, division, tempos, max_hold=None, *, as_written=Fa
     low, high = (12, 103) if as_written else (48, 84)
     for i, note in enumerate(notes):
         if not low <= note.pitch <= high:
-            raise ValueError(f'MIDI {note.pitch} exceeds the allowed keyboard range {low}–{high}')
+            raise ValueError(f'MIDI {note.pitch} exceeds the allowed keyboard range {low}-{high}')
         next_tick = notes[i + 1].tick if not as_written and i + 1 < len(notes) else end
         stop = min(note.end, next_tick, end)
         if max_hold is not None:

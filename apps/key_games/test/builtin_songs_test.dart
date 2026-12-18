@@ -18,7 +18,7 @@ void main() {
     };
     expect(samples.length, greaterThanOrEqualTo(13));
     expect(songs.length, greaterThanOrEqualTo(13));
-    for (final title in ['Twinkle Twinkle Little Star', 'Frère Jacques', 'Für Elise', 'Canon in D']) {
+    for (final title in ['Twinkle Twinkle Little Star', 'Fr\u00e8re Jacques', 'F\u00fcr Elise', 'Canon in D']) {
       expect(samples, contains(title));
       expect(songs.any((song) => song.matchesTitle(title)), isTrue, reason: title);
     }

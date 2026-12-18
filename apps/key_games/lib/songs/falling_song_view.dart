@@ -448,11 +448,11 @@ class _FallingSongViewState extends State<FallingSongView>
             onSelected: _changeSpeed,
             itemBuilder: (_) => [
               for (final speed in [.5, .75, 1.0])
-                PopupMenuItem(value: speed, child: Text('${speed == 1 ? '1' : speed}×')),
+                PopupMenuItem(value: speed, child: Text('${speed == 1 ? '1' : speed}\u00d7')),
             ],
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-              child: Text('${_speed == 1 ? '1' : _speed}×'),
+              child: Text('${_speed == 1 ? '1' : _speed}\u00d7'),
             ),
           ),
         ]),

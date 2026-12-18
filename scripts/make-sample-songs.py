@@ -87,7 +87,7 @@ TUNES = [
         "chords": "C:4 F:2 C:2 C:2 G:2 C:4 C:4 F:2 C:2 C:2 G:2 C:4",
     },
     {
-        "name": "frere-jacques", "title": "Frère Jacques", "group": "Kids",
+        "name": "frere-jacques", "title": "Fr\u00e8re Jacques", "group": "Kids",
         "beat_ms": 450, "style": "oompah",
         "melody": "C4 D4 E4 C4 C4 D4 E4 C4 E4 F4 G4:2 E4 F4 G4:2 "
                   "G4:0.5 A4:0.5 G4:0.5 F4:0.5 E4 C4 G4:0.5 A4:0.5 G4:0.5 F4:0.5 E4 C4 "
@@ -117,7 +117,7 @@ TUNES = [
     },
     {
         # The opening, in 3/8: a beat here is an eighth note.
-        "name": "fur-elise", "title": "Für Elise", "group": "Classical",
+        "name": "fur-elise", "title": "F\u00fcr Elise", "group": "Classical",
         "beat_ms": 420, "style": "arp",
         "melody": "E5:0.5 D#5:0.5 E5:0.5 D#5:0.5 E5:0.5 B4:0.5 D5:0.5 C5:0.5 "
                   "A4 r:0.5 C4:0.5 E4:0.5 A4:0.5 B4 r:0.5 E4:0.5 G#4:0.5 B4:0.5 "
@@ -427,7 +427,7 @@ def write_all(sample_dir, builtin_dir):
             handle.write(midi_file(tune))
         picks[name] = {"title": tune["title"], "group": tune["group"]}
     with open(os.path.join(sample_dir, "song-picks.json"), "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(picks, handle, ensure_ascii=False, indent=2)
+        json.dump(picks, handle, indent=2)
         handle.write("\n")
     for tune in TUNES:
         extractor.write_song(sample_dir, builtin_dir, tune["name"] + ".mid", picks)

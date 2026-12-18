@@ -437,7 +437,7 @@ void main() {
       await open('One note');
       expect(find.text('Note 1 of 3'), findsOneWidget);
       expect(find.text('C5'), findsOneWidget);
-      expect(find.text('Press C4 · Sounds C5'), findsOneWidget);
+      expect(find.text('Press C4 \u00b7 Sounds C5'), findsOneWidget);
 
       services.midi.feed(const NoteEvent(48, 100, on: true));
       services.midi.feed(const NoteEvent(78, 100, on: true));
@@ -476,7 +476,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Play slowly'));
     await tester.pump();
-    expect(find.text('Get ready…'), findsOneWidget);
+    expect(find.text('Get ready\u2026'), findsOneWidget);
     expect(synth.ocarina.played, isEmpty);
     await tester.pump(const Duration(seconds: 2));
     expect(synth.ocarina.sounding, 72);
@@ -610,7 +610,7 @@ void main() {
     }
     await open('First steps');
     await open('One note');
-    expect(find.text('Press D4 · Sounds D5'), findsOneWidget);
+    expect(find.text('Press D4 \u00b7 Sounds D5'), findsOneWidget);
     await tester.tap(find.text('Play slowly'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));

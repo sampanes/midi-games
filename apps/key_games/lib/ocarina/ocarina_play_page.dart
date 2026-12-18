@@ -216,7 +216,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
             _HoleLegend(scale: scale),
           ],
         ),
-        if (_gettingReady) const Text('Get ready…'),
+        if (_gettingReady) const Text('Get ready\u2026'),
         Expanded(
           child: LayoutBuilder(builder: (context, constraints) {
             final columns = constraints.maxWidth > 750 ? 6 :
@@ -340,10 +340,10 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
     final next = widget.combo && _done ? SongQueue.of(context) : null;
     final complete = widget.combo ? 'Combo complete!' : 'Song complete!';
     final keyboardHint = switch ((AppServices.hasKeyboard(context), target)) {
-      (false, _) => 'Tap the keys · A4–F6',
+      (false, _) => 'Tap the keys \u00b7 A4\u2013F6',
       (true, final int note) when keyboard.shift != 0 =>
-        'Press ${ocarinaNoteName(note - keyboard.shift)} · Sounds ${ocarinaNoteName(note)}',
-      _ => 'Keyboard ${keyboard.range} · Sounds A4–F6',
+        'Press ${ocarinaNoteName(note - keyboard.shift)} \u00b7 Sounds ${ocarinaNoteName(note)}',
+      _ => 'Keyboard ${keyboard.range} \u00b7 Sounds A4\u2013F6',
     };
     return GamePage(
       title: widget.song?.title ?? 'Play ocarina',
@@ -393,7 +393,7 @@ class _OcarinaPlayPageState extends State<OcarinaPlayPage> {
                 if (!_done)
                   Text(
                     _gettingReady
-                        ? 'Get ready…'
+                        ? 'Get ready\u2026'
                         : 'Note ${_index + 1} of ${_notes.length}',
                     style: TextStyle(
                       fontSize: 16 * scale,

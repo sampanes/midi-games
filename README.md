@@ -450,7 +450,7 @@ Twenty-eight tunes are built in, all public domain: fifteen nursery and folk
 songs (Twinkle Twinkle, Mary Had a Little Lamb, Itsy Bitsy Spider, Yankee
 Doodle and friends), seven for the holidays (Jingle Bells, Deck the Halls,
 Silent Night, Auld Lang Syne and more) and six classical themes (Ode to Joy,
-Für Elise, Minuet in G, Canon in D, Brahms' Lullaby, In the Hall of the
+Fur Elise, Minuet in G, Canon in D, Brahms' Lullaby, In the Hall of the
 Mountain King). They are written
 out by hand in `scripts/make-sample-songs.py`, melody and chords, which writes
 each as a MIDI file in `samples/` (a melody, chords and bass track: the song
@@ -504,7 +504,7 @@ piano roll: every note of every part in grey, the tune in color.
   to scroll. Set BPM and snap to sixteenth notes, eighth notes, beats, or turn
   snapping off. The MIDI's tempo map is used by default, including tempo
   changes. Undo reverses an edit; Drop removes a note.
-- Use **Parts → Part to learn** to choose **Sung melody** or **Piano part**
+- Use **Parts > Part to learn** to choose **Sung melody** or **Piano part**
   for each song. The editor filters its suggestions and remembers the choice
   when you save. Try a reviewed phrase or a suggested track. **Next difference**
   jumps to onsets where two drafts use different pitches.

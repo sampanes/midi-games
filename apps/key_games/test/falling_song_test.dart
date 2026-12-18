@@ -273,7 +273,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('Playback speed'));
     await tester.pumpAndSettle(const Duration(milliseconds: 100));
-    await tester.tap(find.text('0.5×').last);
+    await tester.tap(find.text('0.5\u00d7').last);
     await tester.pump();
     await tester.tap(find.byTooltip('Play'));
     await tester.pump();

@@ -129,7 +129,7 @@ class OcarinaIrlMenu extends StatelessWidget {
     items: [
       MenuItem(
         title: 'Learn a song',
-        subtitle: 'Fingerings · melodies may change key to fit',
+        subtitle: 'Fingerings \u00b7 melodies may change key to fit',
         icon: Icons.music_note_rounded,
         colors: ocarinaColors,
         onPick: (context) => OcarinaMenu._go(
@@ -349,12 +349,12 @@ class _OcarinaSetupPage extends StatelessWidget {
                   children: [
                     RadioListTile<OcarinaKeyboard>(
                       value: OcarinaKeyboard.centered,
-                      title: Text('A3–F5 · Centered keyboard'),
-                      subtitle: Text('Use the keyboard’s normal octave setting.'),
+                      title: Text('A3\u2013F5 \u00b7 Centered keyboard'),
+                      subtitle: Text('Use the keyboard\u2019s normal octave setting.'),
                     ),
                     RadioListTile<OcarinaKeyboard>(
                       value: OcarinaKeyboard.concert,
-                      title: Text('A4–F6 · Sounding pitches'),
+                      title: Text('A4\u2013F6 \u00b7 Sounding pitches'),
                       subtitle: Text('Use when your keyboard reaches high F6.'),
                     ),
                   ],

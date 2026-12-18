@@ -1177,7 +1177,7 @@ function renderParts() {
     heading.textContent = "Try a tune";
     drafts.appendChild(heading);
     for (const draft of candidates) {
-      const choice = button(`${draft.label} · ${draft.kept.length + draft.added.length} notes`, () => {
+      const choice = button(`${draft.label} \u00b7 ${draft.kept.length + draft.added.length} notes`, () => {
         const next = draftTune(draft);
         const preview = tuneNotes(app.notes, next.kept, next.added);
         app.disputes = draftDifferences(tuneList(), preview);

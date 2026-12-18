@@ -1,4 +1,4 @@
-﻿"""A piano-roll export retains simultaneous notes and original rests."""
+"""A piano-roll export retains simultaneous notes and original rests."""
 import importlib.util
 from pathlib import Path
 import tempfile

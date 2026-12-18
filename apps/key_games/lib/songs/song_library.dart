@@ -188,7 +188,7 @@ class SongLibrary {
               .toList();
           if (byId.isNotEmpty && byTitle.any((song) => song.id != entry.id)) {
             throw FormatException(
-              'The title “${entry.title}” belongs to a different song.',
+              'The title "${entry.title}" belongs to a different song.',
             );
           }
           final old =
@@ -198,7 +198,7 @@ class SongLibrary {
           final replaced = {?old, ...byId, ...byTitle};
           if (replaced.any(matched.contains)) {
             throw FormatException(
-              'This pack has two updates for “${old!.title}”.',
+              'This pack has two updates for "${old!.title}".',
             );
           }
           matched.addAll(replaced);

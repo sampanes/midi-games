@@ -1,4 +1,4 @@
-﻿"""Build a piano-roll sidecar from one original MIDI track and channel.
+"""Build a piano-roll sidecar from one original MIDI track and channel.
 
 The sidecar is local song data. It preserves simultaneous notes, pitches and
 MIDI timing; it does not guess a melody, fold octaves, or shorten rests. Some

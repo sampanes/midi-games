@@ -33,7 +33,7 @@ whole phrase together, keeping its intervals and rhythm. With a connected
 keyboard in Centered mode, the lesson shows both the key to press and the
 sounding ocarina pitch.
 
-**Songs → Ocarina → Quick combos** has six original exercises from three to
+**Songs > Ocarina > Quick combos** has six original exercises from three to
 eight notes. Finish one to replay it or move to the next.
 Optional personal combos also appear under **Learn a song** in Games, using
 the same notes. A regular song with the same title keeps its existing lesson.

@@ -8,8 +8,8 @@ const ocarinaHigh = 89; // F6
 bool isOcarinaNote(int note) => note >= ocarinaLow && note <= ocarinaHigh;
 
 enum OcarinaKeyboard {
-  centered(12, 'A3–F5'),
-  concert(0, 'A4–F6');
+  centered(12, 'A3\u2013F5'),
+  concert(0, 'A4\u2013F6');
 
   const OcarinaKeyboard(this.shift, this.range);
   final int shift;
@@ -86,22 +86,22 @@ Set<Hole> fingering(int note) {
 
 const _letters = [
   'C',
-  'C♯',
+  'C\u266f',
   'D',
-  'D♯',
+  'D\u266f',
   'E',
   'F',
-  'F♯',
+  'F\u266f',
   'G',
-  'G♯',
+  'G\u266f',
   'A',
-  'A♯',
+  'A\u266f',
   'B',
 ];
 
 String ocarinaNoteName(int note) => '${_letters[note % 12]}${note ~/ 12 - 1}';
 
-// Move the whole melody together. Prefer the easy C5–C6 register and fewer
+// Move the whole melody together. Prefer the easy C5-C6 register and fewer
 // accidentals, then the original key and the smallest shift. Never fold
 // individual notes into a different octave or substitute the backing part.
 Song? fitOcarinaSong(Song song) {
