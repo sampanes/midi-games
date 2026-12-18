@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'song.dart';
+import 'song_ref.dart';
 
 class CleanupMark {
   const CleanupMark({this.id, required this.title, required this.group});
@@ -29,7 +30,6 @@ class CleanupMark {
   final String group;
 
   bool matches(Song song) =>
-      (id != null && (song.id == id || song.supersedesIds.contains(id))) ||
-      song.matchesTitle(title);
+      (id != null && SongRef.id(id!).matches(song)) || SongRef.title(title).matches(song);
   Map<String, dynamic> toJson() => {'id': id, 'title': title, 'group': group};
 }

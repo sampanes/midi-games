@@ -13,6 +13,7 @@ import '../input/back_control.dart';
 import '../ocarina/ocarina.dart';
 import '../songs/cleanup_mark.dart';
 import '../songs/song.dart';
+import '../songs/song_ref.dart';
 
 // How a key sounds: struck and fading like a toy piano, or the plain steady
 // tone the app started with.
@@ -97,8 +98,7 @@ class Settings {
 
   final SharedPreferences _prefs;
 
-  static String _titleRef(String title) => 'title:${title.trim().toLowerCase()}';
-  static String _idRef(String id) => 'id:${id.trim().toLowerCase()}';
+  static String _titleRef(String title) => SongRef.title(title).encode();
 
   // Before favorites are first changed, older saved titles act as candidates.
   // Only matches in the song library are shown; missing titles remain intact.
@@ -227,17 +227,8 @@ class Settings {
   int _favoriteRevision = 0;
   Future<void> _favoriteWrites = Future.value();
 
-  bool _favoriteMatches(Song song, String reference) {
-    if (reference.startsWith('id:')) {
-      final id = song.id;
-      return (id != null && _idRef(id) == reference) ||
-          song.supersedesIds.any((oldId) => _idRef(oldId) == reference);
-    }
-    if (reference.startsWith('title:')) {
-      return song.matchesTitle(reference.substring('title:'.length));
-    }
-    return false;
-  }
+  bool _favoriteMatches(Song song, String reference) =>
+      SongRef.parse(reference)?.matches(song) ?? false;
 
   bool isFavorite(Song song) => favoriteSongs.value.any(
     (reference) => _favoriteMatches(song, reference),
@@ -248,8 +239,7 @@ class Settings {
     final next = <String>[
       for (final reference in favoriteSongs.value)
         if (!_favoriteMatches(song, reference)) reference,
-      if (!wasFavorite && song.id != null) _idRef(song.id!),
-      if (!wasFavorite) _titleRef(song.title),
+      if (!wasFavorite) ...SongRef.forSong(song).map((ref) => ref.encode()),
     ];
     _favoritesChosen = true;
     final copy = List<String>.unmodifiable(next);
