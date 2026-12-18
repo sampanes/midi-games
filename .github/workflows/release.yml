@@ -22,7 +22,7 @@ jobs:
       run:
         working-directory: apps/key_games
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the pinned Flutter version
         id: pin
         run: echo "version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
@@ -55,7 +55,7 @@ jobs:
         run: |
           mkdir -p ../../dist
           cp build/app/outputs/flutter-apk/app-release.apk "../../dist/key-games-${GITHUB_REF_NAME}.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android
           path: dist/*.apk
@@ -68,7 +68,7 @@ jobs:
       run:
         working-directory: apps/key_games
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the pinned Flutter version
         id: pin
         shell: bash
@@ -89,7 +89,7 @@ jobs:
           Copy-Item ..\..\scripts\start-key-games.bat, ..\..\scripts\stop-key-games.bat $stage
           Compress-Archive -Path "$stage\*" -DestinationPath "$stage.zip"
           Remove-Item $stage -Recurse
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip
@@ -103,7 +103,7 @@ jobs:
     if: ${{ !cancelled() && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

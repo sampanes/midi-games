@@ -10,7 +10,7 @@ jobs:
     name: Nothing private is tracked
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: private/ and .gitmodules must never be committed
         run: |
           tracked="$(git ls-files -- private .gitmodules)"
@@ -23,18 +23,20 @@ jobs:
     name: MIDI bench (Node)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
+          # No lockfile and no npm dependencies, so nothing to cache.
+          package-manager-cache: false
       - run: npm test
 
   song-editor:
     name: Song editor (Python)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m unittest discover -s tests -p "test_*.py"
@@ -46,7 +48,7 @@ jobs:
       run:
         working-directory: apps/key_games
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the pinned Flutter version
         id: pin
         run: echo "version=$(python3 -c 'import json; print(json.load(open(".fvmrc"))["flutter"])')" >> "$GITHUB_OUTPUT"
