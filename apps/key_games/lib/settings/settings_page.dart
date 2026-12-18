@@ -1,7 +1,8 @@
 // Settings: the Back pad and the sound. C picks (or changes) the pad or
 // button that goes back from any page; D forgets it; E shows the version and
 // the licenses; F changes how the keys sound (it plays a few notes, to hear
-// the change); G changes how loud a song's band is. Reached from the home
+// the change); G changes how loud a song's band is; A turns Parent tools
+// (song search and cleanup flags) on or off. Reached from the home
 // menu with its last letter, so a TV box with no touch screen can set
 // everything up from the keyboard alone.
 
@@ -22,11 +23,13 @@ class SettingsPage extends StatelessWidget {
     final settings = services.settings;
     T after<T>(List<T> values, T now) => values[(values.indexOf(now) + 1) % values.length];
     return ListenableBuilder(
-      listenable: Listenable.merge([settings.backControl, settings.keySound, settings.bandLevel]),
+      listenable: Listenable.merge(
+          [settings.backControl, settings.keySound, settings.bandLevel, settings.parentTools]),
       builder: (context, _) {
         final back = settings.backControl.value;
         final sound = settings.keySound.value;
         final band = settings.bandLevel.value;
+        final parent = settings.parentTools.value;
         return MenuPage(
           title: 'Settings',
           items: [
@@ -75,6 +78,15 @@ class SettingsPage extends StatelessWidget {
               icon: Icons.queue_music,
               colors: const [Color(0xFF8A4DFF), Color(0xFF4A6BFF)],
               onPick: (_) => settings.setBandLevel(after(BandLevel.values, band)),
+            ),
+            MenuItem(
+              title: 'Parent tools',
+              subtitle: parent
+                  ? 'On: song search and cleanup flags'
+                  : 'Off. Press to show song search and cleanup flags',
+              icon: Icons.admin_panel_settings_outlined,
+              colors: const [Color(0xFF4A4360), Color(0xFF22C9A0)],
+              onPick: (_) => settings.setParentTools(!parent),
             ),
           ],
           footer: back == null

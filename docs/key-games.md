@@ -29,8 +29,9 @@ the levels change (glowing keys, colors, black keys, hints), and a level
 with a best score wears it in a gold pill. Free Play has no levels. Again
 opens the game played last at its level, a song game straight into its song;
 the line under the tiles says which. Settings holds the Back pad (C, D
-forgets it), About (E: the version and the licenses page), the key sound (F)
-and how loud a song's band is (G).
+forgets it), About (E: the version and the licenses page), the key sound (F),
+how loud a song's band is (G), and Parent tools (A: song search and cleanup
+flags, off until turned on).
 
 Sound: a key is struck like a toy piano: it starts at full level with a short
 bright ring and fades to a soft hold while it is held, so a child leaning on
@@ -294,7 +295,8 @@ the star beside the song toggles the favorite. With a MIDI keyboard, use
 C#/Db to highlight a song and F# to toggle its star. Existing saved titles are
 preserved; matching library songs carry over as favorites.
 
-Song pickers have **Search all songs**, which searches titles, categories and
+With **Parent tools** on (Settings, A; off by default so a child's lists stay
+simple), song pickers have **Search all songs**, which searches titles, categories and
 available alternate names with forgiving spelling. Search from a category to
 look across the whole picker. The flag on a song marks it for cleanup without
 removing it. Open **Cleanup** to review or unmark songs and copy the list.

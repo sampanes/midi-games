@@ -43,7 +43,9 @@ void main() {
       return null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
-    await pumpApp(tester, const SongListPage(songs: [first], levels: false), keyboard: false);
+    final services = await pumpApp(tester, const SongListPage(songs: [first], levels: false), keyboard: false);
+    services.settings.setParentTools(true);
+    await tester.pump();
     await tester.tap(find.byTooltip('Mark First tune for cleanup'));
     await tester.pump();
     expect(find.byTooltip('Unmark First tune for cleanup'), findsOneWidget);

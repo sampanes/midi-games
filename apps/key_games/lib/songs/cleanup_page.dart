@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../app/services.dart';
 import '../app/theme.dart';
 import '../widgets/game_page.dart';
+import '../widgets/parent_tools.dart';
 import 'cleanup_mark.dart';
 import 'cleanup_mirror.dart';
 import 'song.dart';
@@ -27,7 +28,7 @@ class CleanupButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = AppServices.of(context).settings;
-    return ValueListenableBuilder<List<CleanupMark>>(
+    return ParentToolsOnly(child: ValueListenableBuilder<List<CleanupMark>>(
       valueListenable: settings.cleanupMarks,
       builder: (context, _, _) {
         final marked = settings.needsCleanup(song);
@@ -41,7 +42,7 @@ class CleanupButton extends StatelessWidget {
               color: marked ? AppColors.starGold : Colors.white70),
         );
       },
-    );
+    ));
   }
 }
 
@@ -50,14 +51,14 @@ class CleanupListButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = AppServices.of(context).settings;
-    return ValueListenableBuilder<List<CleanupMark>>(
+    return ParentToolsOnly(child: ValueListenableBuilder<List<CleanupMark>>(
       valueListenable: settings.cleanupMarks,
       builder: (context, marks, _) => TextButton.icon(
         onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const CleanupListPage())),
         icon: const Icon(Icons.outlined_flag_rounded),
         label: Text('Cleanup (${marks.length})'),
       ),
-    );
+    ));
   }
 }
 

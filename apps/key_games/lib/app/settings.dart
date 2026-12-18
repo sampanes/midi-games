@@ -71,6 +71,7 @@ class Settings {
           OcarinaHoles.values, _prefs.getString(_ocarinaHolesKey),
         )),
         lastGame = ValueNotifier(_readLast(_prefs)),
+        parentTools = ValueNotifier(_prefs.getBool(_parentToolsKey) ?? false),
         knownSongs = ValueNotifier(_prefs.getStringList(_knownSongsKey) ?? const []),
         // Before favorites are first changed, older saved titles act as
         // candidates. Only matches in the song library are shown; missing
@@ -94,6 +95,7 @@ class Settings {
   static const _cleanupKey = 'cleanupMarks';
   static const _ocarinaKeyboardKey = 'ocarinaKeyboard';
   static const _ocarinaHolesKey = 'ocarinaHoles';
+  static const _parentToolsKey = 'parentTools';
 
   static LastGame? _readLast(SharedPreferences prefs) {
     final game = prefs.getString('$_lastKey.game');
@@ -146,6 +148,15 @@ class Settings {
   void setOcarinaHoles(OcarinaHoles holes) {
     ocarinaHoles.value = holes;
     unawaited(_prefs.setString(_ocarinaHolesKey, holes.name));
+  }
+
+  // Song search and cleanup flags in the song lists. Off until a grown-up
+  // turns it on in Settings.
+  final ValueNotifier<bool> parentTools;
+
+  void setParentTools(bool on) {
+    parentTools.value = on;
+    unawaited(_prefs.setBool(_parentToolsKey, on));
   }
 
   // Null until a game has been played.

@@ -28,10 +28,11 @@ void main() {
 
   testWidgets('search reaches songs across groups and opens the matching song', (tester) async {
     usePhone(tester);
-    await pumpApp(tester, SongListPage(
+    (await pumpApp(tester, SongListPage(
       songs: _songs, levels: false,
       play: (song) => Scaffold(body: Text('Opened ${song.title}')),
-    ), keyboard: false);
+    ), keyboard: false)).settings.setParentTools(true);
+    await tester.pump();
     await tester.enterText(find.byKey(const ValueKey('song-search')), 'lantern makr');
     await tester.pump();
     expect(find.text('March of the Paper Lantern'), findsOneWidget);
@@ -44,7 +45,9 @@ void main() {
 
   testWidgets('typing backspace in search does not navigate away', (tester) async {
     usePhone(tester);
-    await pumpApp(tester, const SongListPage(songs: _songs, levels: false), keyboard: false);
+    (await pumpApp(tester, const SongListPage(songs: _songs, levels: false), keyboard: false))
+        .settings.setParentTools(true);
+    await tester.pump();
     await tester.tap(find.text('Holidays'));
     await tester.pumpAndSettle();
     expect(find.byType(SongListPage), findsOneWidget);
@@ -58,7 +61,9 @@ void main() {
 
   testWidgets('search from one category also finds songs in other categories', (tester) async {
     usePhone(tester);
-    await pumpApp(tester, const SongListPage(songs: _songs, levels: false), keyboard: false);
+    (await pumpApp(tester, const SongListPage(songs: _songs, levels: false), keyboard: false))
+        .settings.setParentTools(true);
+    await tester.pump();
     await tester.tap(find.text('Holidays'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('song-search')), 'lantern makr');
@@ -71,7 +76,9 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2160);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await pumpApp(tester, const SongListPage(songs: _songs, levels: false), keyboard: false, textScale: 1.3);
+    (await pumpApp(tester, const SongListPage(songs: _songs, levels: false), keyboard: false, textScale: 1.3))
+        .settings.setParentTools(true);
+    await tester.pump();
     await tester.enterText(find.byKey(const ValueKey('song-search')), 'lantern makr');
     tester.view.viewInsets = const FakeViewPadding(bottom: 900);
     await tester.pump();

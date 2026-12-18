@@ -21,6 +21,7 @@ import '../app/theme.dart';
 import '../games/difficulty.dart';
 import '../widgets/game_page.dart';
 import '../widgets/key_badge.dart';
+import '../widgets/parent_tools.dart';
 import 'song.dart';
 import 'cleanup_page.dart';
 import 'song_search.dart';
@@ -254,7 +255,7 @@ class _SongListPageState extends State<SongListPage> {
       },
       body: Column(
         children: [
-          Padding(
+          ParentToolsOnly(child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
             child: Row(children: [Expanded(child: TextField(
               key: const ValueKey('song-search'),
@@ -275,7 +276,7 @@ class _SongListPageState extends State<SongListPage> {
                 border: const OutlineInputBorder(),
               ),
             )), const CleanupListButton()]),
-          ),
+          )),
           Expanded(child: _buildSongs()),
         ],
       ),
